@@ -2468,10 +2468,13 @@ class SeatViewApp {
   // 보지 않기"를 눌렀더라도 새 내용이 올라오면 다시 보여 주기 위한 버전 표시다.
   EVENT_POPUP_VERSION = "2026-11-01";
 
-  // 지금 보여 줄 슬라이드: data-expires(KST 시각)가 지난 슬라이드는 제외한다.
+  // 지금 보여 줄 슬라이드: data-starts(노출 시작 KST 시각) 전이거나 data-expires(KST 시각)가 지난
+  // 슬라이드는 제외한다. 시작 시각을 두면 미리 배포해 두어도 그 시각부터 자동으로 나타난다.
   getEventPopupSlides() {
+    const now = Date.now();
     return [...document.querySelectorAll("#event-popup-slides .event-popup-slide")]
-      .filter((s) => !s.dataset.expires || Date.now() < new Date(s.dataset.expires).getTime());
+      .filter((s) => (!s.dataset.starts || now >= new Date(s.dataset.starts).getTime())
+        && (!s.dataset.expires || now < new Date(s.dataset.expires).getTime()));
   }
 
   setEventPopupSlide(index) {
