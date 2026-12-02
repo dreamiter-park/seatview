@@ -99,7 +99,7 @@
        (고정한 파일은 기존 @latest와 바이트 단위로 동일 — 동작 변화 없음. 버전을 올릴 땐 해시도 같이 갱신) -->
   <script src="https://unpkg.com/lucide@1.47.0/dist/umd/lucide.min.js" integrity="sha384-v15JX+vZHMR3T6LQR9N6e6wIKrKOdNTbdj8j+e5irqq3L9gCauJz2vGlUzomWyUp" crossorigin="anonymous"></script>
   <!-- Custom Styling -->
-  <link rel="stylesheet" href="/style_v6.css?v=6.12">
+  <link rel="stylesheet" href="/style_v6.css?v=6.16">
   <link rel="stylesheet" href="/map_style.css?v=2.2">
 </head>
 <body>
@@ -900,6 +900,34 @@
                 </div>
               </div>
 
+              <!-- 2-1. 관람일 (선택) — 없으면 등록일이 대신 노출됨. 공연명보다 위에 둬서, 날짜를 고르면 바로 아래 공연명이 자동으로 채워지는 게 보이게 한다. -->
+              <div class="form-group" style="margin-bottom: 20px;">
+                <label for="form-match-date" style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
+                  <i data-lucide="calendar" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
+                  관람일 <span style="font-size: 0.66rem; font-weight: 600; color: #94a3b8; background: rgba(148, 163, 184, 0.14); border-radius: 6px; padding: 2px 6px;">선택</span>
+                  <button type="button" onclick="app.showFieldTooltip(this, '실제 관람하신 날짜를 입력해주세요.\n입력하지 않는 경우 등록일로 표시됩니다.')" aria-label="관람일 안내" style="display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--text-muted); color: var(--text-muted); background: none; font-size: 0.62rem; font-weight: 800; cursor: pointer; padding: 0; line-height: 1; flex-shrink: 0;">!</button>
+                </label>
+                <input type="date" id="form-match-date" class="is-empty" oninput="app.syncMatchDateEmpty()" onchange="app.syncMatchDateEmpty()">
+              </div>
+
+              <!-- 2-2. 공연명 (선택, 공연장 좌석에서만 보임 — 야구장·축구장은 숨김).
+                   지금은 화면에 노출하지 않는 데이터 수집용이다. 공연이 많으면
+                   드롭다운이 길어져서 검색 힌트 방식으로 받는다: 입력하면 이 공연장의
+                   공연(musical_shows) 중 이름이 맞는 것을 아래에 띄우고, 고르면 공연
+                   번호로, 목록에 없는 이름은 텍스트 그대로 저장한다. 관람일을 넣으면
+                   그 날짜에 하던 공연을 자동으로 채운다(직접 입력한 뒤에는 안 바꿈).
+                   app.prepareFormShowField() 참고. -->
+              <div class="form-group" id="form-show-group" style="margin-bottom: 20px; display: none;">
+                <label for="form-show-text" style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
+                  <i data-lucide="drama" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
+                  공연명 <span style="font-size: 0.66rem; font-weight: 600; color: #94a3b8; background: rgba(148, 163, 184, 0.14); border-radius: 6px; padding: 2px 6px;">선택</span>
+                </label>
+                <div class="show-suggest-wrap">
+                  <input type="text" id="form-show-text" maxlength="50" autocomplete="off" placeholder="공연명을 입력해주세요." style="font-size: 0.78rem;" oninput="app.onFormShowInput()" onfocus="app.renderFormShowSuggestions()" onblur="app.hideFormShowSuggestions()" onkeydown="app.onFormShowKeydown(event)">
+                  <div id="form-show-suggest" class="show-suggest-list" style="display: none;"></div>
+                </div>
+              </div>
+
               <!-- 3. 관람평 / 좌석 꿀팁 (자동 확장형 textarea) -->
               <div class="form-group" style="margin-bottom: 20px;">
                 <label for="form-comment" style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; display: flex; justify-content: space-between; align-items: baseline; color: var(--text-primary);">
@@ -910,16 +938,6 @@
                   <span id="form-comment-counter" style="font-weight: 500; font-size: 0.7rem; color: var(--text-muted);">0/300</span>
                 </label>
                 <textarea id="form-comment" rows="2" maxlength="300" oninput="app.autoResizeTextarea(this); app.updateCommentCounter(this);" style="resize: none; overflow-y: hidden; width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-primary); line-height: 1.5; font-size: 0.78rem;" placeholder="이 좌석의 시야(방해물 여부), 햇빛 방향, 앰프 소음 등 다른 팬들에게 도움이 될 팁을 적어주세요. (최대 300자)"></textarea>
-              </div>
-
-              <!-- 4. 관람일 (선택) — 없으면 등록일이 대신 노출됨 -->
-              <div class="form-group" style="margin-bottom: 20px;">
-                <label for="form-match-date" style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
-                  <i data-lucide="calendar" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
-                  관람일 <span style="font-size: 0.66rem; font-weight: 600; color: #94a3b8; background: rgba(148, 163, 184, 0.14); border-radius: 6px; padding: 2px 6px;">선택</span>
-                  <button type="button" onclick="app.showFieldTooltip(this, '실제 관람하신 날짜를 입력해주세요.\n입력하지 않는 경우 등록일로 표시됩니다.')" aria-label="관람일 안내" style="display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--text-muted); color: var(--text-muted); background: none; font-size: 0.62rem; font-weight: 800; cursor: pointer; padding: 0; line-height: 1; flex-shrink: 0;">!</button>
-                </label>
-                <input type="date" id="form-match-date">
               </div>
 
               <!-- 5. 좌석 인증(티켓) — 선택. OCR 자동 인증은 정확도 문제로 보류하고
@@ -1188,7 +1206,7 @@
   <!-- Supabase JS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0" integrity="sha384-JBR+x8blGwjDRO63aHCGiZMD4VNiTR4ZUGA+N6ZKLf3zNt1fK8IBpcgPaMrxqWBp" crossorigin="anonymous"></script>
   <script src="/stadiums/jamsil.js?v=4.5"></script>
-  <script src="/app_v6.js?v=10.23"></script>
+  <script src="/app_v6.js?v=10.28"></script>
 
   <!-- Kakao AdFit -->
   <script type="text/javascript" src="//t1.kakaocdn.net/kas/static/ba.min.js" async></script>

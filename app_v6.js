@@ -34,6 +34,10 @@ const OFFICIAL_SOURCE_USER_ID = 'ca42d30f-a372-4cc7-8651-3cb49f473dd7';
 // DB 쪽 고유 제약도 이 계정만 빼도록 바꿔야 실제로 저장된다(2026-12-02 SQL).
 const EDITOR_USER_ID = '0326ac0c-fe0b-4be6-9b6e-8dcc9928e9a5';
 
+// 등록 폼 "공연명" 칸 안내문구(기본 / 관람일에 맞는 공연을 못 찾았을 때)
+const FORM_SHOW_PLACEHOLDER = "공연명을 입력해주세요.";
+const FORM_SHOW_PLACEHOLDER_NO_MATCH = "이 날짜의 공연이 없어요. 공연명을 입력해주세요.";
+
 // [랭킹 보류] 아직 공개하지 않음 - 다시 열 때 아래 주석을 풀기
 // 이번 달 랭킹에서 빼는 운영 계정 2개(공연장 홈페이지 인용 계정 + 잘보여유 에디터).
 // 이벤트 규정과 같이 회사가 운영하는 계정은 집계 대상이 아니다.
@@ -4917,6 +4921,8 @@ class SeatViewApp {
     // venue this seat belongs to \u2014 the same lookup the "N\uC5F4" show/hide fix
     // already does for showRowNum.
     let venueRow = null;
+    // 등록 폼의 "관람한 공연" 목록을 고를 때 쓰는 공연장 id(공연장 좌석만, 야구장은 null)
+    state.activeModalVenueId = null;
 
     if (isRealSeat && supabaseClient && isMusical) {
       try {
@@ -4929,6 +4935,7 @@ class SeatViewApp {
           if (blockRow) {
             const { data: vRow } = await supabaseClient.from('venues').select('*').eq('id', blockRow.venue_id).single();
             venueRow = vRow;
+            state.activeModalVenueId = vRow ? vRow.id : null;
           }
         }
         stadiumName = venueRow ? displayVenueName(venueRow.name) : (state.selectedVenue ? state.selectedVenue.name : "\uACF5\uC5F0\uC7A5");
@@ -5171,6 +5178,9 @@ class SeatViewApp {
                 externalLink: rev.external_link || null,
                 watchedDate: rev.watched_date || null,
                 venueId: venueRow ? venueRow.id : null,
+                // 관람한 공연(수집용, 화면 미노출) — 본인 후기 수정 폼에서 되살리는 용도
+                musicalShowId: rev.musical_show_id || null,
+                showNameText: rev.show_name_text || null,
                 // \uAD00\uB78C\uC77C\uC774 \uC788\uC73C\uBA74 \uADF8\uAC78 \uBCF4\uC5EC\uC8FC\uACE0, \uC5C6\uC73C\uBA74 \uB4F1\uB85D\uC77C(ins_dtm)\uB85C \uB300\uCCB4.
                 date: rev.watched_date || uploaderDate.split('T')[0]
               });
@@ -5376,6 +5386,12 @@ class SeatViewApp {
     this.setTicketDateFieldDefaults();
     const dateEl = document.getElementById("form-match-date");
     if (dateEl) dateEl.value = current.watchedDate || "";
+    this.syncMatchDateEmpty();
+    if (state.activeModalCategory === "musical") {
+      this.prepareFormShowField(current.venueId, { showId: current.musicalShowId, showText: current.showNameText });
+    } else {
+      this.hideFormShowField();
+    }
 
     const labelEl = document.getElementById("form-seat-info-label");
     if (labelEl) {
@@ -6710,7 +6726,9 @@ class SeatViewApp {
       editingOriginalPhotos: state.editingOriginalPhotos,
       pendingTicketPhotoBlob: state.pendingTicketPhotoBlob,
       userId: state.userId,
-      userEmail: state.userEmail
+      userEmail: state.userEmail,
+      // 관람한 공연(공연장 전용) — 저장 직전이 아니라 지금 값을 잡아 둔다
+      showField: isMusical ? this.getFormShowValues() : null
     };
 
     // Disable submit button immediately to prevent duplicate submissions
@@ -6871,6 +6889,11 @@ class SeatViewApp {
         // 허용한다 — 별점 예외 계정이 0으로 저장 시도하면 제약 위반으로
         // 저장 자체가 실패하므로 0을 null로 변환해서 보낸다.
         updatePayload.rating = ratingVal || null;
+        // 관람한 공연은 공연장 후기 테이블에만 있는 칸이라 공연장일 때만 보낸다.
+        if (isMusical && formSnapshot.showField) {
+          updatePayload.musical_show_id = formSnapshot.showField.musical_show_id;
+          updatePayload.show_name_text = formSnapshot.showField.show_name_text;
+        }
         if (newTicketPhotoUrl) {
           updatePayload.ticket_photo_url = newTicketPhotoUrl;
         } else if (formSnapshot.ticketPhotoRemovedExisting) {
@@ -7003,7 +7026,7 @@ class SeatViewApp {
         // still-true flag.
         const isTicketVerified = !!formSnapshot.ticketVerified;
         const insertPayload = isMusical
-          ? { musical_seat_id: realSeatId, user_id: formSnapshot.userId, image_urls: finalImagesList, photo_hashes: photoHashesForInsert, is_ticket_verified: isTicketVerified, ticket_photo_url: newTicketPhotoUrl, content: commentVal, is_anonymous: isAnonymous, external_link: externalLinkVal, watched_date: dateVal || null, rating: ratingVal || null }
+          ? { musical_seat_id: realSeatId, user_id: formSnapshot.userId, image_urls: finalImagesList, photo_hashes: photoHashesForInsert, is_ticket_verified: isTicketVerified, ticket_photo_url: newTicketPhotoUrl, content: commentVal, is_anonymous: isAnonymous, external_link: externalLinkVal, watched_date: dateVal || null, rating: ratingVal || null, musical_show_id: formSnapshot.showField ? formSnapshot.showField.musical_show_id : null, show_name_text: formSnapshot.showField ? formSnapshot.showField.show_name_text : null }
           : { baseball_seat_id: realSeatId, user_id: formSnapshot.userId, image_urls: finalImagesList, photo_hashes: photoHashesForInsert, is_ticket_verified: isTicketVerified, ticket_photo_url: newTicketPhotoUrl, content: commentVal, is_anonymous: isAnonymous, external_link: externalLinkVal, watched_date: dateVal || null, rating: ratingVal || null };
 
         const { error } = await supabaseClient
@@ -7282,6 +7305,218 @@ class SeatViewApp {
     const dateEl = document.getElementById("form-match-date");
     if (!dateEl) return;
     dateEl.max = new Date().toISOString().split("T")[0];
+    this.syncMatchDateEmpty();
+  }
+
+  // 관람일이 비어 있으면 "년-월-일"을 회색으로(style_v6.css #form-match-date.is-empty).
+  // 코드로 값을 넣거나(form.reset, 수정 폼 채우기) 사용자가 고를 때마다 다시 맞춘다.
+  syncMatchDateEmpty() {
+    const dateEl = document.getElementById("form-match-date");
+    if (dateEl) dateEl.classList.toggle("is-empty", !dateEl.value);
+  }
+
+  // ── 관람한 공연(선택) ───────────────────────────────────────────────
+  // 공연장 좌석 등록·수정 폼에서만 쓰는 선택 항목(야구장·축구장은 숨김).
+  // 이 공연장의 공연 목록(musical_shows)을 셀렉트로 보여주고, 목록에 없으면
+  // "직접 입력"으로 텍스트를 받는다. 지금은 화면에 노출하지 않는 데이터
+  // 수집용이라 저장만 한다(musical_seat_reviews.musical_show_id / show_name_text).
+  hideFormShowField() {
+    const group = document.getElementById("form-show-group");
+    if (group) group.style.display = "none";
+    this.hideFormShowSuggestions();
+    state.formShows = [];
+    state.formShowMatches = [];
+    state.formShowSelectedId = null;
+    state.formShowTouched = false;
+    state.formShowsLoadFailed = false;
+  }
+
+  async prepareFormShowField(venueId, prefill = {}) {
+    const group = document.getElementById("form-show-group");
+    const textEl = document.getElementById("form-show-text");
+    if (!group || !textEl) return;
+    this.hideFormShowField();
+    textEl.value = "";
+    textEl.placeholder = FORM_SHOW_PLACEHOLDER;
+    if (!venueId || !supabaseClient) return;
+    // 폼을 빠르게 닫았다 다른 좌석으로 다시 열면 이전 요청이 늦게 도착해 다른
+    // 공연장 목록으로 덮어쓸 수 있다 — 가장 마지막 요청 결과만 반영한다.
+    const requestToken = (state.formShowRequestToken || 0) + 1;
+    state.formShowRequestToken = requestToken;
+
+    let shows = [];
+    let loadFailed = false;
+    try {
+      const { data, error } = await supabaseClient
+        .from('musical_shows')
+        .select('id, show_name, run_start, run_end')
+        .eq('venue_id', venueId)
+        .order('run_start', { ascending: false });
+      if (error) throw error;
+      shows = data || [];
+    } catch (e) {
+      loadFailed = true;
+      console.warn("관람 공연 목록 로딩 에러:", e);
+    }
+    if (state.formShowRequestToken !== requestToken) return;
+    // 목록을 못 불러왔으면, 사용자가 이 칸을 직접 고치지 않는 한 저장 때 기존 값을
+    // 건드리지 않는다(수정 중인 후기의 공연 연결이 빈값으로 지워지는 것 방지).
+    state.formShowsLoadFailed = loadFailed;
+    // 아직 시작 안 한 공연은 관람했을 수 없으니 힌트에서 뺀다(최근 시작 순).
+    const today = new Date().toISOString().slice(0, 10);
+    state.formShows = shows.filter(s => !s.run_start || s.run_start <= today);
+    state.formShowSelectedId = null;
+
+    if (prefill.showId) {
+      const linked = shows.find(s => s.id === prefill.showId);
+      if (linked) {
+        textEl.value = linked.show_name;
+        state.formShowSelectedId = linked.id;
+        state.formShowTouched = true;
+      }
+    } else if (prefill.showText) {
+      textEl.value = prefill.showText;
+      state.formShowTouched = true;
+    }
+    group.style.display = "";
+    this.autoSelectFormShowByDate();
+
+    // 관람일을 바꾸면 그 날짜에 하던 공연을 자동으로 채움(직접 입력한 뒤에는 안 바꿈)
+    const dateEl = document.getElementById("form-match-date");
+    if (dateEl && !dateEl.dataset.showAutoBound) {
+      dateEl.dataset.showAutoBound = "1";
+      dateEl.addEventListener("change", () => this.autoSelectFormShowByDate());
+    }
+  }
+
+  // 띄어쓰기·대소문자·괄호 차이는 무시하고 비교한다("레베카"/"뮤지컬 레베카"/"〈레베카〉")
+  normalizeShowName(s) {
+    return String(s || "").toLowerCase().replace(/[\s〈〉<>《》\[\]()「」'"·:,.\-_!?]/g, "").replace(/^뮤지컬/, "");
+  }
+
+  findFormShowMatches(query) {
+    const shows = state.formShows || [];
+    const q = this.normalizeShowName(query);
+    if (!q) return shows.slice(0, 5);  // 빈칸에 포커스하면 최근 공연 5개
+    return shows.filter(s => this.normalizeShowName(s.show_name).includes(q)).slice(0, 6);
+  }
+
+  renderFormShowSuggestions() {
+    const textEl = document.getElementById("form-show-text");
+    const box = document.getElementById("form-show-suggest");
+    if (!textEl || !box) return;
+    const matches = this.findFormShowMatches(textEl.value);
+    // 이미 고른 공연 이름이 그대로 들어 있으면 힌트를 다시 띄우지 않는다.
+    const exact = matches.length === 1 && state.formShowSelectedId === matches[0].id && textEl.value === matches[0].show_name;
+    box.innerHTML = "";
+    state.formShowHighlight = -1;
+    if (!matches.length || exact) { box.style.display = "none"; return; }
+    const fmt = (d) => d ? d.slice(2).replace(/-/g, ".") : "";  // "2026-11-24" → "26.11.24"
+    matches.forEach((s, i) => {
+      const item = document.createElement("div");
+      item.className = "show-suggest-item";
+      item.dataset.index = String(i);
+      const name = document.createElement("span");
+      name.className = "show-suggest-name";
+      // 검색 힌트처럼 입력한 글자 부분만 굵게("레베" → **레베**카). 띄어쓰기 등이
+      // 달라 원문에서 위치를 못 찾으면 굵게 없이 이름만 보여준다.
+      const typed = textEl.value.trim();
+      const at = typed ? s.show_name.toLowerCase().indexOf(typed.toLowerCase()) : -1;
+      if (at >= 0) {
+        const strong = document.createElement("strong");
+        strong.textContent = s.show_name.slice(at, at + typed.length);
+        name.append(s.show_name.slice(0, at), strong, s.show_name.slice(at + typed.length));
+      } else {
+        name.textContent = s.show_name;
+      }
+      const period = document.createElement("span");
+      period.className = "show-suggest-period";
+      period.textContent = s.run_start ? `${fmt(s.run_start)} ~ ${fmt(s.run_end)}` : "";
+      item.append(name, period);
+      // blur보다 먼저 처리되도록 mousedown에서 고른다(click이면 blur로 목록이 먼저 닫힘)
+      item.addEventListener("mousedown", (ev) => { ev.preventDefault(); this.pickFormShow(s); });
+      box.appendChild(item);
+    });
+    box.style.display = "";
+    state.formShowMatches = matches;
+  }
+
+  hideFormShowSuggestions() {
+    const box = document.getElementById("form-show-suggest");
+    if (box) box.style.display = "none";
+  }
+
+  pickFormShow(show) {
+    const textEl = document.getElementById("form-show-text");
+    if (textEl) textEl.value = show.show_name;
+    state.formShowSelectedId = show.id;
+    state.formShowTouched = true;
+    this.hideFormShowSuggestions();
+  }
+
+  onFormShowInput() {
+    state.formShowTouched = true;
+    // 고른 뒤에 글자를 고치면 그 선택은 풀고, 저장할 때 이름으로 다시 맞춰 본다.
+    state.formShowSelectedId = null;
+    this.renderFormShowSuggestions();
+  }
+
+  onFormShowKeydown(e) {
+    const box = document.getElementById("form-show-suggest");
+    const open = box && box.style.display !== "none";
+    const matches = state.formShowMatches || [];
+    if (!open || !matches.length) {
+      // 공연명 입력 중 엔터로 등록 폼 전체가 제출되지 않게 막고 키보드만 내린다.
+      if (e.key === "Enter") { e.preventDefault(); e.target.blur(); }
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = matches.length;
+      state.formShowHighlight = e.key === "ArrowDown"
+        ? (state.formShowHighlight + 1) % n
+        : (state.formShowHighlight - 1 + n) % n;
+      box.querySelectorAll(".show-suggest-item").forEach((el, i) => el.classList.toggle("active", i === state.formShowHighlight));
+    } else if (e.key === "Enter") {
+      // 목록이 열려 있을 때 엔터는 폼 제출 대신 공연 선택
+      e.preventDefault();
+      this.pickFormShow(matches[Math.max(0, state.formShowHighlight)]);
+    } else if (e.key === "Escape") {
+      this.hideFormShowSuggestions();
+    }
+  }
+
+  autoSelectFormShowByDate() {
+    if (state.formShowTouched) return;
+    const group = document.getElementById("form-show-group");
+    const textEl = document.getElementById("form-show-text");
+    const dateEl = document.getElementById("form-match-date");
+    if (!group || group.style.display === "none" || !textEl || !dateEl || !dateEl.value) return;
+    const d = dateEl.value;
+    const hit = (state.formShows || []).find(s => s.run_start && s.run_start <= d && (!s.run_end || s.run_end >= d));
+    textEl.value = hit ? hit.show_name : "";
+    state.formShowSelectedId = hit ? hit.id : null;
+    // 날짜는 넣었는데 그날 하던 공연이 목록에 없으면, 자동으로 안 채워진 이유를 안내문구로 알려 준다.
+    textEl.placeholder = hit ? FORM_SHOW_PLACEHOLDER : FORM_SHOW_PLACEHOLDER_NO_MATCH;
+  }
+
+  // 저장할 값. null을 돌려주면 "이번 저장에서 공연 칸은 건드리지 않음" —
+  // 칸이 숨겨져 있거나(공연장 정보를 못 찾음) 목록 로딩에 실패했는데 사용자가
+  // 손대지 않은 경우. 수정 저장 때 기존 공연 연결이 지워지지 않게 하려는 것.
+  getFormShowValues() {
+    const empty = { musical_show_id: null, show_name_text: null };
+    const group = document.getElementById("form-show-group");
+    const textEl = document.getElementById("form-show-text");
+    if (!group || group.style.display === "none" || !textEl) return null;
+    if (state.formShowsLoadFailed && !state.formShowTouched) return null;
+    const text = textEl.value.trim().slice(0, 50);
+    if (!text) return empty;
+    if (state.formShowSelectedId) return { musical_show_id: state.formShowSelectedId, show_name_text: null };
+    // 힌트를 누르지 않고 이름을 끝까지 쳤어도, 이 공연장 공연 이름과 같으면 그 공연으로 연결
+    const q = this.normalizeShowName(text);
+    const same = (state.formShows || []).filter(s => this.normalizeShowName(s.show_name) === q);
+    if (same.length) return { musical_show_id: same[0].id, show_name_text: null };
+    return { musical_show_id: null, show_name_text: text };
   }
 
   async addCurrentSeatToTicketbook() {
@@ -7327,6 +7562,7 @@ class SeatViewApp {
       if (ratingGroupEl) ratingGroupEl.style.display = "";
       this.resetFormRating(0);
       this.setTicketDateFieldDefaults();
+      this.prepareFormShowField(state.activeModalVenueId);
       this.resetTicketVerifiedState();
 
       state.tempUploadedPhotos = [];
@@ -7392,6 +7628,8 @@ class SeatViewApp {
     const ratingGroupEl = document.getElementById("form-rating-group");
     if (ratingGroupEl) ratingGroupEl.style.display = "";
     this.setTicketDateFieldDefaults();
+    // 관람한 공연은 공연장 전용 — 야구장·축구장 등록 폼에서는 숨긴다.
+    this.hideFormShowField();
     this.resetTicketVerifiedState();
 
     state.tempUploadedPhotos = [];

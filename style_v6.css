@@ -3622,6 +3622,62 @@ h1#venue-detail-name {
   border-color: var(--accent-blue);
 }
 
+/* 등록 폼 "관람한 공연" 검색 힌트(입력하면 아래에 이 공연장 공연 후보가 뜸) */
+.show-suggest-wrap {
+  position: relative;
+}
+
+.show-suggest-list {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.show-suggest-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: var(--text-primary);
+}
+
+.show-suggest-item + .show-suggest-item {
+  border-top: 1px solid var(--border-color);
+}
+
+.show-suggest-item:hover,
+.show-suggest-item.active {
+  background: var(--bg-card-hover);
+}
+
+.show-suggest-name {
+  font-weight: 400;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.show-suggest-name strong {
+  font-weight: 700;
+}
+
+.show-suggest-period {
+  flex-shrink: 0;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
 .form-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -5084,8 +5140,23 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   color: #fff !important;
 }
 
-#form-comment::placeholder {
+/* 등록 폼 안내문구 통일 — 공연명·관람평·블로그 링크 모두 같은 크기·색 */
+#form-comment::placeholder,
+#form-show-text::placeholder,
+#form-external-link::placeholder {
   font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+/* 관람일: "년-월-일"은 안내문구가 아니라 브라우저 기본 표시라 크기는 입력 글자와
+   같게 두고, 비어 있을 때만 회색으로 보여 다른 칸 안내문구와 톤을 맞춘다.
+   .is-empty는 app.syncMatchDateEmpty()가 붙였다 뗐다 한다. */
+#form-match-date {
+  font-size: 0.78rem;
+}
+
+#form-match-date.is-empty,
+#form-match-date.is-empty::-webkit-datetime-edit {
   color: var(--text-muted);
 }
 
