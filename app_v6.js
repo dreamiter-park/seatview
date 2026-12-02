@@ -28,6 +28,12 @@ if (SUPABASE_URL && !SUPABASE_URL.includes("본인의-프로젝트-고유ID") &&
 // 제외(#18)에서 공통으로 쓴다.
 const OFFICIAL_SOURCE_USER_ID = 'ca42d30f-a372-4cc7-8651-3cb49f473dd7';
 
+// "잘보여유 에디터" 운영 계정. 운영자가 이 계정으로 다른 관람객 대신 시야 사진을 대리
+// 등록하다 보니 같은 좌석에 여러 건을 올려야 할 때가 있어, 이 계정만 "한 좌석당 1인
+// 1건" 중복 검사를 건너뛴다(hasExistingSeatReview). 다른 계정은 그대로 막힌다.
+// DB 쪽 고유 제약도 이 계정만 빼도록 바꿔야 실제로 저장된다(2026-12-02 SQL).
+const EDITOR_USER_ID = '0326ac0c-fe0b-4be6-9b6e-8dcc9928e9a5';
+
 // [랭킹 보류] 아직 공개하지 않음 - 다시 열 때 아래 주석을 풀기
 // 이번 달 랭킹에서 빼는 운영 계정 2개(공연장 홈페이지 인용 계정 + 잘보여유 에디터).
 // 이벤트 규정과 같이 회사가 운영하는 계정은 집계 대상이 아니다.
@@ -7128,6 +7134,7 @@ class SeatViewApp {
   // submit-time backstop in saveNewTicket().
   async hasExistingSeatReview(realSeatId, isMusical) {
     if (!supabaseClient || !state.userId || realSeatId === null) return false;
+    if (state.userId === EDITOR_USER_ID) return false;
     try {
       const { data, error } = await supabaseClient
         .from(isMusical ? 'musical_seat_reviews' : 'baseball_seat_reviews')

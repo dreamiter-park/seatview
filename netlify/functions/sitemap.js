@@ -16,7 +16,17 @@ async function supabaseGet(path) {
   return res.json();
 }
 
-exports.handler = async () => {
+// 구글 크롤러에게만 좌석(/seat/) 주소를 빼고 보여준다. 좌석 페이지는 seat-page.js에서
+// 구글 전용 noindex(<meta name="googlebot">)를 걸어 두었는데, 사이트맵에는 계속 1,200개
+// 넘게 올라가 있어 "색인하지 마라"와 "찾아보라"가 동시에 가는 모순 신호였다(GSC
+// '발견됨 - 현재 색인이 생성되지 않음' 1,194건). 네이버(Yeti) 등 다른 검색엔진은
+// 지금처럼 좌석 주소까지 전부 받는다 — 네이버 유입에는 영향이 없어야 한다.
+const GOOGLE_CRAWLER_RE = /googlebot|google-inspectiontool|googleother/i;
+
+exports.handler = async (event) => {
+  const userAgent = (event && event.headers && event.headers["user-agent"]) || "";
+  const isGoogleCrawler = GOOGLE_CRAWLER_RE.test(userAgent);
+
   let venues = [];
   try {
     // 노출을 꺼둔(is_visible=false) 공연장은 사이트맵에 넣지 않는다 — 좌석 배치가
@@ -75,7 +85,7 @@ exports.handler = async () => {
   }));
 
   const today = new Date().toISOString().slice(0, 10);
-  const allUrls = [...staticUrls, ...venueUrls, ...seatUrls];
+  const allUrls = isGoogleCrawler ? [...staticUrls, ...venueUrls] : [...staticUrls, ...venueUrls, ...seatUrls];
   const body =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
@@ -91,10 +101,11 @@ exports.handler = async () => {
     statusCode: 200,
     headers: {
       "Content-Type": "application/xml; charset=utf-8",
-      // Crawlers don't re-fetch sitemaps constantly anyway, so an hour of
-      // CDN caching costs essentially nothing in freshness while saving a
-      // Supabase round trip on repeat/overlapping crawler hits.
-      "Cache-Control": "public, max-age=0, s-maxage=3600, must-revalidate",
+      // 요청자(구글/그 외)에 따라 내용이 달라지므로 CDN에 캐시하지 않는다. 캐시하면
+      // 구글용(좌석 제외) 사이트맵이 네이버에게 그대로 나갈 수 있다. 크롤러가 사이트맵을
+      // 자주 받지 않아 매번 새로 만들어도 부담이 거의 없다.
+      "Cache-Control": "public, max-age=0, must-revalidate",
+      Vary: "User-Agent",
     },
     body,
   };
