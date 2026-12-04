@@ -1059,7 +1059,62 @@
                  1개만 남으면 < > 와 점 표시도 숨는다(maybeShowEventPopup 참고). -->
             <div class="event-popup-slides" id="event-popup-slides">
 
-            <!-- 2026-12: 이벤트를 진행하지 않아 팝업 슬라이드가 없다(슬라이드가 0개면 팝업이 뜨지 않음 — maybeShowEventPopup 참고). 다음 이벤트 때 여기에 슬라이드를 다시 넣는다. -->
+            <!-- 2026-12: 12월은 새 이벤트 없이 쉬어 간다. 11월 당첨자 발표 슬라이드만 있다(슬라이드가 0개면
+                 팝업이 뜨지 않음 — maybeShowEventPopup 참고). 다음 이벤트 때 안내 슬라이드를 다시 넣는다. -->
+
+            <!-- 11월 이벤트 당첨자 발표 (2026-12-05(토) 00:00 KST부터 2026-12-15(화) 23:59 KST까지만 노출 — 시작·종료 모두 자동.
+                 data-starts / data-expires 참고). 노출이 끝난 뒤 첫 배포 때 이 슬라이드를 소스에서 지운다(당첨자 명단 소스 삭제 규칙). -->
+            <section class="event-popup-slide" data-slide-id="winners" data-label="당첨자 발표" data-starts="2026-12-05T00:00:00+09:00" data-expires="2026-12-16T00:00:00+09:00">
+            <div style="text-align: center;">
+              <span class="event-popup-badge">EVENT</span>
+              <h3 class="event-popup-title">🎉 11월 시야 사진 이벤트 <span>당첨자 발표</span> 🎉</h3>
+              <p class="event-popup-subtitle">내가 앉은 좌석의 시야 사진을 올려주신 덕분에<br>다음 관람객이 자리를 미리 확인할 수 있게 됐어요.<br>참여해 주셔서 감사합니다 💜</p>
+            </div>
+
+            <div class="event-popup-info">
+              <div><strong>📅 참여 기간 :</strong> 2026.11.01(일) ~ 11.30(월)</div>
+              <div><strong>📢 당첨 발표 :</strong> 2026.12.05(토)</div>
+              <div><strong>📩 경품 발송 :</strong> 2026.12.10(목)</div>
+              <div><strong>🎁 수령 방법 :</strong> 가입하신 이메일로 개별 발송 예정</div>
+            </div>
+
+            <div class="event-result-tier event-result-tier-1">
+              <div class="event-result-tier-head">
+                <span class="event-popup-rank">🏆 최다 등록자 (1명)</span>
+                <span class="event-popup-gift">상품권 5만원</span>
+              </div>
+              <div class="event-result-chips event-result-chips-1col">
+                <div class="event-result-chip"><b>잘보***</b><span>eu***@naver.com</span><span>티켓 인증 게시물 32건</span></div>
+              </div>
+            </div>
+
+            <div class="event-result-tier event-result-tier-4">
+              <div class="event-result-tier-head">
+                <span class="event-popup-rank">🎁 추첨 (3명)</span>
+                <span class="event-popup-gift">스타벅스 아메리카노 1잔</span>
+              </div>
+              <div class="event-result-chips">
+                <div class="event-result-chip"><b>이신***</b><span>sh***@kakao.com</span></div>
+                <div class="event-result-chip"><b>송하***</b><span>sh***@naver.com</span></div>
+                <div class="event-result-chip"><b>ri***</b><span>go***@kakao.com</span></div>
+              </div>
+            </div>
+
+            <div class="event-result-about">
+              <p class="event-result-about-title">💡 처음 오셨나요?</p>
+              <p>잘보여유는 공연장 좌석에서 <strong>실제로 어떻게 보이는지</strong>를 관람객이 직접 올린 시야 사진으로 모아둔 서비스예요. 내가 앉았던 자리의 시야 사진을 등록해서 다음 관람객에게 도움을 주세요.</p>
+            </div>
+
+            <p class="event-popup-notice-title">📋 참고사항</p>
+            <div class="event-popup-notice">
+              • 최다 등록자는 11월에 서로 다른 좌석에 등록한 티켓 인증 게시물 수로 정했어요.<br>
+              • 추첨은 인증 게시물 1건당 응모권 1장(최대 5장)으로 진행했어요.<br>
+              • 닉네임과 이메일은 개인정보 보호를 위해 일부만 표시했어요.<br>
+              • 이번 회차 경품은 가액이 5만원 이하로, 제세공과금 원천징수 대상이 아니에요.<br>
+              • 문의: j2mi.help@gmail.com<br>
+              • 자세한 내용은 <a href="/event-terms.html" target="_blank">이벤트 참여규정</a>을 확인해주세요.
+            </div>
+            </section>
             </div><!-- /event-popup-slides -->
 
             <!-- 슬라이드 이동: ‹ ● ○ › (슬라이드가 2개 이상일 때만 보임) -->
@@ -1206,7 +1261,7 @@
   <!-- Supabase JS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0" integrity="sha384-JBR+x8blGwjDRO63aHCGiZMD4VNiTR4ZUGA+N6ZKLf3zNt1fK8IBpcgPaMrxqWBp" crossorigin="anonymous"></script>
   <script src="/stadiums/jamsil.js?v=4.5"></script>
-  <script src="/app_v6.js?v=10.28"></script>
+  <script src="/app_v6.js?v=10.29"></script>
 
   <!-- Kakao AdFit -->
   <script type="text/javascript" src="//t1.kakaocdn.net/kas/static/ba.min.js" async></script>
