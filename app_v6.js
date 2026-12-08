@@ -151,7 +151,7 @@ const MOCK_STADIUMS_DB = [
     fullname: "서울종합운동장 야구장",
     team: "LG 트윈스 / 두산 베어스",
     location: "서울 송파구 올림픽로 25",
-    bg: "/assets/jamsil_stadium.jpg",
+    bg: "/assets/jamsil_stadium.webp",
     gradient: "linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(127, 29, 29, 0.75))",
     blocks: [
       { id: "b101", name: "1루 레드석 101블록", category: "내야", grade: "red" },
@@ -203,7 +203,7 @@ const MOCK_STADIUMS_DB = [
     fullname: "고척 스카이돔",
     team: "키움 히어로즈",
     location: "서울 구로구 경인로 430",
-    bg: "/assets/jamsil_stadium.jpg", // reusing for demo
+    bg: "/assets/jamsil_stadium.webp", // reusing for demo
     gradient: "linear-gradient(135deg, rgba(88, 28, 135, 0.95), rgba(30, 27, 75, 0.75))",
     blocks: [
       { id: "b101", name: "버건디석 111블록", category: "내야" },
@@ -232,7 +232,7 @@ const MOCK_STADIUMS_DB = [
     fullname: "수원 KT 위즈파크",
     team: "KT 위즈",
     location: "경기 수원시 장안구 경수대로 893",
-    bg: "/assets/jamsil_stadium.jpg",
+    bg: "/assets/jamsil_stadium.webp",
     gradient: "linear-gradient(135deg, rgba(24, 24, 27, 0.95), rgba(120, 53, 15, 0.75))",
     blocks: [
       { id: "b101", name: "응원지정석 109블록", category: "응원" },
@@ -251,7 +251,7 @@ const MOCK_STADIUMS_DB = [
     fullname: "인천 SSG 랜더스필드",
     team: "SSG 랜더스",
     location: "인천 미추홀구 예술로 6",
-    bg: "/assets/jamsil_stadium.jpg",
+    bg: "/assets/jamsil_stadium.webp",
     gradient: "linear-gradient(135deg, rgba(153, 27, 27, 0.95), rgba(9, 9, 11, 0.75))",
     blocks: [
       { id: "b101", name: "의자지정석 1루 1블록", category: "내야" },
@@ -270,7 +270,7 @@ const MOCK_STADIUMS_DB = [
     fullname: "대구 삼성 라이온즈 파크",
     team: "삼성 라이온즈",
     location: "대구 수성구 야구전설로 1",
-    bg: "/assets/jamsil_stadium.jpg",
+    bg: "/assets/jamsil_stadium.webp",
     gradient: "linear-gradient(135deg, rgba(29, 78, 216, 0.95), rgba(15, 23, 42, 0.75))",
     blocks: [
       { id: "b101", name: "VIP석 1블록", category: "프리미엄" },
@@ -289,7 +289,7 @@ const MOCK_STADIUMS_DB = [
     fullname: "광주 기아 챔피언스 필드",
     team: "KIA 타이거즈",
     location: "광주 북구 서림로 10",
-    bg: "/assets/jamsil_stadium.jpg",
+    bg: "/assets/jamsil_stadium.webp",
     gradient: "linear-gradient(135deg, rgba(185, 28, 28, 0.95), rgba(9, 9, 11, 0.75))",
     blocks: [
       { id: "b101", name: "챔피언석 (백넷 뒤)", category: "프리미엄" },
@@ -308,7 +308,7 @@ const MOCK_STADIUMS_DB = [
     fullname: "대전 한화생명 이글스파크",
     team: "한화 이글스",
     location: "대전 중구 대종로 373",
-    bg: "/assets/jamsil_stadium.jpg",
+    bg: "/assets/jamsil_stadium.webp",
     gradient: "linear-gradient(135deg, rgba(234, 88, 12, 0.95), rgba(24, 24, 27, 0.75))",
     blocks: [
       { id: "b101", name: "1루 내야탁자석", category: "테이블" },
@@ -327,7 +327,7 @@ const MOCK_STADIUMS_DB = [
     fullname: "부산 사직 야구장",
     team: "롯데 자이언츠",
     location: "부산 동래구 사직로 45",
-    bg: "/assets/jamsil_stadium.jpg",
+    bg: "/assets/jamsil_stadium.webp",
     gradient: "linear-gradient(135deg, rgba(234, 88, 12, 0.95), rgba(3, 105, 161, 0.75))",
     blocks: [
       { id: "b101", name: "1루 내야필드석 11블록", category: "내야" },
@@ -346,7 +346,7 @@ const MOCK_STADIUMS_DB = [
     fullname: "창원 NC 파크",
     team: "NC 다이노스",
     location: "경남 창원시 마산회원구 삼호로 63",
-    bg: "/assets/jamsil_stadium.jpg",
+    bg: "/assets/jamsil_stadium.webp",
     gradient: "linear-gradient(135deg, rgba(3, 105, 161, 0.95), rgba(180, 83, 9, 0.75))",
     blocks: [
       { id: "b101", name: "1루 내야응원석 103블록", category: "응원" },
@@ -819,10 +819,10 @@ class SeatViewApp {
             const cat = catRow;
             const card = document.createElement("div");
             // Determine CSS background image based on category ID
-            let bgImage = "/assets/jamsil_stadium.jpg";
-            if (cat.id === "musical") bgImage = "/assets/musical_stage.jpg";
+            let bgImage = "/assets/jamsil_stadium.webp";
+            if (cat.id === "musical") bgImage = "/assets/musical_stage.webp";
             else if (cat.id === "plane") bgImage = "/assets/flight_cinema.jpg";
-            else if (cat.id === "soccer") bgImage = "/assets/soccer_stadium.jpg";
+            else if (cat.id === "soccer") bgImage = "/assets/soccer_stadium.webp";
 
             // Click behavior is driven purely by badge_text: "TO BE" shows the
             // coming-soon popup, everything else navigates to its real screen.
@@ -873,7 +873,7 @@ class SeatViewApp {
     // Fallback: render hardcoded items if Supabase is not ready or keys are placeholders
     container.innerHTML = `
       <div class="category-card" onclick="app.showCategoryComingSoon('프로야구장')">
-        <div class="card-bg-overlay" style="background-image: url('/assets/jamsil_stadium.jpg');"></div>
+        <div class="card-bg-overlay" style="background-image: url('/assets/jamsil_stadium.webp');"></div>
         <div class="category-tag blue">TO BE</div>
         <div class="category-info">
           <h3 class="category-name">⚾ 프로야구장</h3>
@@ -881,7 +881,7 @@ class SeatViewApp {
         </div>
       </div>
       <div class="category-card" onclick="app.showMusicalComingSoon()">
-        <div class="card-bg-overlay" style="background-image: url('/assets/musical_stage.jpg');"></div>
+        <div class="card-bg-overlay" style="background-image: url('/assets/musical_stage.webp');"></div>
         <div class="category-tag red">HOT</div>
         <div class="category-info">
           <h3 class="category-name">🎭 뮤지컬 / 공연장</h3>
@@ -1004,7 +1004,7 @@ class SeatViewApp {
               team: dbStadium.home_teams ? dbStadium.home_teams.join(" / ") : "",
               location: dbStadium.address || dbStadium.location_district,
               // 구장 사진이 DB에 없으면 카테고리별 기본 사진(야구장은 잠실, 축구장은 축구 경기장).
-              bg: dbStadium.bg_image_url || (dbStadium.category_id === "soccer" ? "/assets/soccer_stadium.jpg" : "/assets/jamsil_stadium.jpg"),
+              bg: dbStadium.bg_image_url || (dbStadium.category_id === "soccer" ? "/assets/soccer_stadium.webp" : "/assets/jamsil_stadium.webp"),
               map_image_url: dbStadium.map_image_url,
               gradient: dbStadium.primary_color ? `linear-gradient(135deg, ${dbStadium.primary_color}DD, ${secColor}B0)` : "linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.75))",
               blocks: [],
@@ -2093,7 +2093,7 @@ class SeatViewApp {
           id: v.id,
           name: displayVenueName(v.name),   // 화면 표시용 (DB 저장값은 "_" 유지)
           location: v.address || v.location_district || "",
-          bg: v.bg_image_url || "/assets/musical_stage.jpg",
+          bg: v.bg_image_url || "/assets/musical_stage.webp",
           map_image_url: v.map_image_url,
           food_info: v.food_info,
           parking_info: v.parking_info,
@@ -2619,7 +2619,7 @@ class SeatViewApp {
       name: venue.name,
       url: `${SHARE_URL_ORIGIN}/venue/${venue.id}`,
       bg: venue.bg,
-      fallbackImage: "/assets/musical_stage.jpg",
+      fallbackImage: "/assets/musical_stage.webp",
     });
   }
 
@@ -2632,7 +2632,7 @@ class SeatViewApp {
       name: st.fullname || st.name,
       url: `${SHARE_URL_ORIGIN}${path}`,
       bg: st.bg,
-      fallbackImage: "/assets/jamsil_stadium.jpg",
+      fallbackImage: "/assets/jamsil_stadium.webp",
     });
   }
 
@@ -5619,7 +5619,7 @@ class SeatViewApp {
         blockName: state.selectedBlock.name,
         seatName: `${row}열 ${seat}번`,
         images: isGoodSeat 
-          ? ["/assets/seat_view_clean.png", "/assets/jamsil_stadium.jpg", "/assets/seat_view_blocked.png"]
+          ? ["/assets/seat_view_clean.png", "/assets/jamsil_stadium.webp", "/assets/seat_view_blocked.png"]
           : ["/assets/seat_view_blocked.png", "/assets/seat_view_clean.png"],
         directions: isGoodSeat 
           ? ["home", "center", "outfield"]
