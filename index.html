@@ -99,7 +99,7 @@
        (고정한 파일은 기존 @latest와 바이트 단위로 동일 — 동작 변화 없음. 버전을 올릴 땐 해시도 같이 갱신) -->
   <script src="https://unpkg.com/lucide@1.47.0/dist/umd/lucide.min.js" integrity="sha384-v15JX+vZHMR3T6LQR9N6e6wIKrKOdNTbdj8j+e5irqq3L9gCauJz2vGlUzomWyUp" crossorigin="anonymous"></script>
   <!-- Custom Styling -->
-  <link rel="stylesheet" href="/style_v6.css?v=6.16">
+  <link rel="stylesheet" href="/style_v6.css?v=6.20">
   <link rel="stylesheet" href="/map_style.css?v=2.2">
 </head>
 <body>
@@ -835,18 +835,12 @@
           <div class="modal-body">
             <form id="add-ticket-form" onsubmit="app.saveNewTicket(event)">
               
-              <!-- 1. 등록 좌석 정보 헤더 배너 -->
-              <div style="background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.2); border-radius: 12px; padding: 12px 16px; margin-bottom: 20px; display: flex; align-items: center; gap: 12px;">
-                <div style="background: var(--accent-blue); color: #fff; width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                  <i data-lucide="map-pin" style="width: 20px; height: 20px;"></i>
-                </div>
-                <div style="flex: 1; min-width: 0;">
-                  <span style="font-size: 0.72rem; color: var(--text-muted);">등록 대상 좌석</span>
-                  <div style="display: flex; align-items: center; gap: 8px;">
-                    <span id="form-seat-info-label" style="font-size: 0.92rem; font-weight: 800; color: var(--text-primary);">잠실 야구장 - 101블록 12열 3번</span>
-                    <button type="button" id="form-wrong-seat-link" onclick="app.handleWrongSeatFromOcr()" style="display: none; flex-shrink: 0; background: none; border: 1px solid var(--border-color); color: var(--text-secondary); font-size: 0.68rem; font-weight: 700; padding: 3px 9px; border-radius: 7px; cursor: pointer;">변경</button>
-                  </div>
-                </div>
+              <!-- 1. 등록 대상 좌석 — 잘못 고른 좌석인지 마지막으로 확인하는 자리.
+                   예전엔 파란 상자였는데 화면이 꽉 차 보여서 제목 아래 한 줄로 줄임. -->
+              <div class="form-seat-line">
+                <i data-lucide="map-pin"></i>
+                <span id="form-seat-info-label">잠실 야구장 - 101블록 12열 3번</span>
+                <button type="button" id="form-wrong-seat-link" onclick="app.handleWrongSeatFromOcr()" style="display: none; flex-shrink: 0; background: none; border: 1px solid var(--border-color); color: var(--text-secondary); font-size: 0.68rem; font-weight: 700; padding: 3px 9px; border-radius: 7px; cursor: pointer;">변경</button>
               </div>
 
               <!-- Hidden fields to hold the selected seat key details -->
@@ -854,10 +848,12 @@
               <input type="hidden" id="form-block">
               <input type="hidden" id="form-seat">
 
+              <!-- 묶음 ① 필수: 사진 + 별점 + 관람평 -->
+              <div class="form-section">
               <!-- 2. 실제 좌석 시야 사진 업로드 — the one actually-required
                    field, called out with a "필수" badge instead of blending
                    in with the optional fields below it. -->
-              <div class="form-group" style="margin-bottom: 20px;">
+              <div class="form-group" style="margin-bottom: 16px;">
                 <label style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
                   <i data-lucide="camera" style="width: 15px; height: 15px; flex-shrink: 0;"></i>
                   실제 좌석 시야 사진 업로드
@@ -885,7 +881,7 @@
                    당장은 꺼둔 상태 — app_v6.js의 renderVenueFloorGrid()/
                    ratingColorClass() 주석 참고. 여기 입력 폼은 그 색상
                    기능과 무관하게 데이터 축적용으로 항상 켜져 있다. -->
-              <div class="form-group" id="form-rating-group" style="margin-bottom: 20px;">
+              <div class="form-group" id="form-rating-group" style="margin-bottom: 16px;">
                 <label style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
                   <i data-lucide="star" style="width: 15px; height: 15px; flex-shrink: 0;"></i>
                   이 자리에서 시야가 얼마나 좋았나요?
@@ -900,56 +896,71 @@
                 </div>
               </div>
 
+              <!-- 3. 관람평 / 좌석 꿀팁 (필수, 공백 제외 5~300자 — app.saveNewTicket 검증) -->
+              <div class="form-group" style="margin-bottom: 0;">
+                <label for="form-comment" style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; display: flex; justify-content: space-between; align-items: baseline; color: var(--text-primary);">
+                  <span style="display: flex; align-items: center; gap: 6px;">
+                    <i data-lucide="pen-line" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
+                    관람평 / 좌석 꿀팁
+                    <span style="font-size: 0.66rem; font-weight: 600; color: #f87171; background: rgba(239, 68, 68, 0.12); border-radius: 6px; padding: 2px 6px;">필수</span>
+                  </span>
+                  <span id="form-comment-counter" style="font-weight: 500; font-size: 0.7rem; color: var(--text-muted);">0/300</span>
+                </label>
+                <textarea id="form-comment" rows="2" maxlength="300" oninput="app.autoResizeTextarea(this); app.updateCommentCounter(this);" style="resize: none; overflow-y: hidden; width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-primary); line-height: 1.5; font-size: 0.78rem;" placeholder="이 좌석의 시야(방해물 여부), 햇빛 방향, 앰프 소음 등 다른 팬들에게 도움이 될 팁을 적어주세요. (5자 이상, 최대 300자)"></textarea>
+              </div>
+              </div>
+
+              <!-- 묶음 ② 선택: 관람일 · 공연명 · 좌석 인증 · 블로그/SNS 링크.
+                   "선택" 배지는 없앰 — 필수 묶음과 구분선으로 나뉘어 있고 "필수"만 표시. -->
+              <div class="form-section form-section-divided" style="margin-bottom: 20px;">
               <!-- 2-1. 관람일 (선택) — 없으면 등록일이 대신 노출됨. 공연명보다 위에 둬서, 날짜를 고르면 바로 아래 공연명이 자동으로 채워지는 게 보이게 한다. -->
-              <div class="form-group" style="margin-bottom: 20px;">
+              <div class="form-group" style="margin-bottom: 16px;">
                 <label for="form-match-date" style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
                   <i data-lucide="calendar" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
-                  관람일 <span style="font-size: 0.66rem; font-weight: 600; color: #94a3b8; background: rgba(148, 163, 184, 0.14); border-radius: 6px; padding: 2px 6px;">선택</span>
+                  관람일
                   <button type="button" onclick="app.showFieldTooltip(this, '실제 관람하신 날짜를 입력해주세요.\n입력하지 않는 경우 등록일로 표시됩니다.')" aria-label="관람일 안내" style="display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--text-muted); color: var(--text-muted); background: none; font-size: 0.62rem; font-weight: 800; cursor: pointer; padding: 0; line-height: 1; flex-shrink: 0;">!</button>
                 </label>
-                <input type="date" id="form-match-date" class="is-empty" oninput="app.syncMatchDateEmpty()" onchange="app.syncMatchDateEmpty()">
+                <input type="date" id="form-match-date" class="is-empty" onclick="app.openMatchDatePicker(this)" oninput="app.syncMatchDateEmpty()" onchange="app.syncMatchDateEmpty()">
               </div>
 
               <!-- 2-2. 공연명 (선택, 공연장 좌석에서만 보임 — 야구장·축구장은 숨김).
-                   지금은 화면에 노출하지 않는 데이터 수집용이다. 공연이 많으면
-                   드롭다운이 길어져서 검색 힌트 방식으로 받는다: 입력하면 이 공연장의
-                   공연(musical_shows) 중 이름이 맞는 것을 아래에 띄우고, 고르면 공연
-                   번호로, 목록에 없는 이름은 텍스트 그대로 저장한다. 관람일을 넣으면
-                   그 날짜에 하던 공연을 자동으로 채운다(직접 입력한 뒤에는 안 바꿈).
-                   app.prepareFormShowField() 참고. -->
-              <div class="form-group" id="form-show-group" style="margin-bottom: 20px; display: none;">
+                   검색 힌트 방식: 입력하면 이 공연장의 공연(musical_shows) 중 이름이
+                   맞는 것을 아래에 띄우고, 고르면 공연 번호로, 목록에 없는 이름은
+                   텍스트 그대로 저장한다. 관람일을 넣으면 그 날짜에 하던 공연을
+                   자동으로 채운다(직접 입력한 뒤에는 안 바꿈). 목록에서 고른 공연의
+                   기간 밖 관람일은 비운다(직접 입력한 공연명은 관람일 유지).
+                   app.prepareFormShowField() / pickFormShow() 참고. -->
+              <div class="form-group" id="form-show-group" style="margin-bottom: 16px; display: none;">
                 <label for="form-show-text" style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
                   <i data-lucide="drama" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
-                  공연명 <span style="font-size: 0.66rem; font-weight: 600; color: #94a3b8; background: rgba(148, 163, 184, 0.14); border-radius: 6px; padding: 2px 6px;">선택</span>
+                  공연명
+                  <button type="button" onclick="app.showFieldTooltip(this, '관람일을 선택하면 그날 공연 중이던 공연명이 자동으로 선택돼요.\n공연명이 목록에 없으면 직접 입력할 수 있어요.')" aria-label="공연명 안내" style="display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--text-muted); color: var(--text-muted); background: none; font-size: 0.62rem; font-weight: 800; cursor: pointer; padding: 0; line-height: 1; flex-shrink: 0;">!</button>
                 </label>
                 <div class="show-suggest-wrap">
                   <input type="text" id="form-show-text" maxlength="50" autocomplete="off" placeholder="공연명을 입력해주세요." style="font-size: 0.78rem;" oninput="app.onFormShowInput()" onfocus="app.renderFormShowSuggestions()" onblur="app.hideFormShowSuggestions()" onkeydown="app.onFormShowKeydown(event)">
+                  <!-- 목록에서 고른 공연의 기간(같은 이름 재연 구분용). app.updateFormShowPeriodHint() -->
+                  <span id="form-show-selected-period" class="show-selected-period" style="display: none;"></span>
                   <div id="form-show-suggest" class="show-suggest-list" style="display: none;"></div>
                 </div>
               </div>
 
-              <!-- 3. 관람평 / 좌석 꿀팁 (자동 확장형 textarea) -->
-              <div class="form-group" style="margin-bottom: 20px;">
-                <label for="form-comment" style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; display: flex; justify-content: space-between; align-items: baseline; color: var(--text-primary);">
-                  <span style="display: flex; align-items: center; gap: 6px;">
-                    <i data-lucide="pen-line" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
-                    관람평 / 좌석 꿀팁 <span style="font-size: 0.66rem; font-weight: 600; color: #94a3b8; background: rgba(148, 163, 184, 0.14); border-radius: 6px; padding: 2px 6px;">선택</span>
-                  </span>
-                  <span id="form-comment-counter" style="font-weight: 500; font-size: 0.7rem; color: var(--text-muted);">0/300</span>
+              <!-- 6.5 블로그/SNS 링크 (선택) — 네이버 블로그/인스타그램만 허용 -->
+              <div class="form-group" style="margin-bottom: 16px;">
+                <label for="form-external-link" style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
+                  <i data-lucide="link" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
+                  블로그/SNS 링크
+                  <button type="button" onclick="app.showFieldTooltip(this, '이 좌석 후기를 올린 네이버 블로그나 인스타그램 게시물 주소를 남겨주세요.\n네이버 블로그(blog.naver.com), 인스타그램(instagram.com) 링크만 등록할 수 있어요.')" aria-label="블로그/SNS 링크 안내" style="display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--text-muted); color: var(--text-muted); background: none; font-size: 0.62rem; font-weight: 800; cursor: pointer; padding: 0; line-height: 1; flex-shrink: 0;">!</button>
                 </label>
-                <textarea id="form-comment" rows="2" maxlength="300" oninput="app.autoResizeTextarea(this); app.updateCommentCounter(this);" style="resize: none; overflow-y: hidden; width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-primary); line-height: 1.5; font-size: 0.78rem;" placeholder="이 좌석의 시야(방해물 여부), 햇빛 방향, 앰프 소음 등 다른 팬들에게 도움이 될 팁을 적어주세요. (최대 300자)"></textarea>
+                <input type="text" id="form-external-link" placeholder="네이버 블로그 또는 인스타그램 주소" style="width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-primary); font-size: 0.78rem;">
               </div>
 
-              <!-- 5. 좌석 인증(티켓) — 선택. OCR 자동 인증은 정확도 문제로 보류하고
-                   관리자 승인 방식으로 전환함: 여기서 첨부한 사진은 저장 시
-                   업로드만 되고, 관리자가 시야사진과 함께 확인해서 승인하면
-                   인증됨으로 바뀜(안 하면 마이페이지에서 3일 이내에 나중에
-                   해도 됨). 부가 기능이라 버튼을 작은 칩 형태로 눌러서 필수
-                   항목(사진)만큼 무게감이 실리지 않도록 함. -->
-              <div class="form-group" style="margin-bottom: 20px;">
-                <label style="margin-bottom: 10px; font-weight: 700; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
+              <!-- 5. 좌석 인증(티켓) — 선택. 관리자 승인 방식: 여기서 첨부한 사진은 저장 시
+                   업로드만 되고, 관리자가 확인해서 승인하면 인증됨으로 바뀜(안 하면
+                   마이페이지에서 3일 이내에 나중에 해도 됨). -->
+              <div class="form-group" style="margin-bottom: 0;">
+                <label style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
                   <i data-lucide="ticket" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
-                  좌석 인증(티켓) <span style="font-size: 0.66rem; font-weight: 600; color: #94a3b8; background: rgba(148, 163, 184, 0.14); border-radius: 6px; padding: 2px 6px;">선택</span>
+                  좌석 인증(티켓)
                   <button type="button" onclick="app.showFieldTooltip(this, '티켓 사진을 첨부하면 관리자 확인 후 게시물에 \'인증됨\' 표시가 노출돼요.')" aria-label="좌석 인증 안내" style="display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--text-muted); color: var(--text-muted); background: none; font-size: 0.62rem; font-weight: 800; cursor: pointer; padding: 0; line-height: 1; flex-shrink: 0;">!</button>
                 </label>
                 <div id="form-ticket-verify-action">
@@ -981,15 +992,6 @@
                   <span class="ios-toggle-track"></span>
                 </label>
               </div>
-
-              <!-- 6.5 블로그/SNS 링크 (선택) — 네이버 블로그/인스타그램만 허용 -->
-              <div class="form-group" style="margin-bottom: 20px;">
-                <label for="form-external-link" style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
-                  <i data-lucide="link" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
-                  블로그/SNS 링크 <span style="font-size: 0.66rem; font-weight: 600; color: #94a3b8; background: rgba(148, 163, 184, 0.14); border-radius: 6px; padding: 2px 6px;">선택</span>
-                </label>
-                <input type="text" id="form-external-link" placeholder="네이버 블로그 또는 인스타그램 주소" style="width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-primary); font-size: 0.78rem;">
-                <p style="font-size: 0.68rem; color: var(--text-muted); margin: 6px 0 0;">네이버 블로그(blog.naver.com) 또는 인스타그램(instagram.com) 링크만 등록할 수 있어요.</p>
               </div>
 
               <!-- 7. 안내문구 영역 (짧게, 상세 내용은 더보기 팝업으로) -->
@@ -1081,7 +1083,7 @@
             <div class="event-result-tier event-result-tier-1">
               <div class="event-result-tier-head">
                 <span class="event-popup-rank">🏆 최다 등록자 (1명)</span>
-                <span class="event-popup-gift">상품권 5만원</span>
+                <span class="event-popup-gift">신세계 상품권 5만원</span>
               </div>
               <div class="event-result-chips event-result-chips-1col">
                 <div class="event-result-chip"><div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0;"><b>잘보***</b><span style="flex-shrink: 0; font-weight: 700;">(32건)</span></div><span>eu***@naver.com</span></div>
@@ -1262,7 +1264,7 @@
   <!-- Supabase JS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0" integrity="sha384-JBR+x8blGwjDRO63aHCGiZMD4VNiTR4ZUGA+N6ZKLf3zNt1fK8IBpcgPaMrxqWBp" crossorigin="anonymous"></script>
   <script src="/stadiums/jamsil.js?v=4.5"></script>
-  <script src="/app_v6.js?v=10.31"></script>
+  <script src="/app_v6.js?v=10.37"></script>
 
   <!-- Kakao AdFit -->
   <script type="text/javascript" src="//t1.kakaocdn.net/kas/static/ba.min.js" async></script>

@@ -3637,15 +3637,19 @@ h1#venue-detail-name {
   border: 1px solid var(--border-color);
   border-radius: 8px;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
-  overflow: hidden;
+  /* 공연이 많은 공연장도 5개 높이까지만 보이고 나머지는 목록 안에서 스크롤
+     (한 줄 = 이름 + 기간 두 줄, 약 54px). 6번째가 살짝 보여 스크롤된다는 걸 알린다 */
+  max-height: 292px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .show-suggest-item {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 10px;
-  padding: 10px 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 12px;
   cursor: pointer;
   font-size: 0.8rem;
   color: var(--text-primary);
@@ -3662,6 +3666,7 @@ h1#venue-detail-name {
 
 .show-suggest-name {
   font-weight: 400;
+  max-width: 100%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3673,9 +3678,20 @@ h1#venue-detail-name {
 }
 
 .show-suggest-period {
-  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 0.7rem;
   color: var(--text-muted);
+}
+
+.show-suggest-now {
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: var(--accent-blue);
+  background: rgba(59, 130, 246, 0.14);
+  border-radius: 4px;
+  padding: 1px 5px;
 }
 
 .form-row {
@@ -5153,6 +5169,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
    .is-empty는 app.syncMatchDateEmpty()가 붙였다 뗐다 한다. */
 #form-match-date {
   font-size: 0.78rem;
+  cursor: pointer;  /* 칸 전체가 달력 버튼(app.openMatchDatePicker) */
 }
 
 #form-match-date.is-empty,
@@ -5550,3 +5567,73 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 .smlab-first-hint-icon { font-size: 1.8rem; line-height: 1; }
 .smlab-first-hint-box p { margin: 0; font-size: 0.8rem; line-height: 1.5; color: #e5e7eb; }
+
+/* ── 시야 등록 폼 정리(2026-12-10) ───────────────────────────────────
+   등록 대상 좌석: 큰 파란 상자 대신 얇은 파란 띠 한 줄(배경·테두리로 구분) */
+.form-seat-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 18px;
+  padding: 10px 12px;
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.22);
+  border-radius: 10px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  min-width: 0;
+}
+.form-seat-line > svg,
+.form-seat-line > i {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--accent-blue);
+}
+#form-seat-info-label {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+/* 공연장명은 길면 말줄임, 좌석은 항상 끝까지 */
+.form-seat-venue {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.form-seat-seat {
+  flex-shrink: 0;
+}
+.form-seat-seat::before {
+  content: "/";
+  margin: 0 6px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.form-seat-venue:empty + .form-seat-seat::before {
+  content: none;
+}
+
+/* 묶음 ①필수(사진·별점·관람평) / ②선택(관람일·공연명·좌석 인증·SNS) — 묶음 사이 구분선 */
+.form-section-divided {
+  border-top: 1px solid var(--border-color);
+  margin-top: 18px;
+  padding-top: 18px;
+}
+/* 공연명 칸: 목록에서 고른 공연의 기간을 칸 오른쪽에 작게 */
+.show-selected-period {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  pointer-events: none;
+  white-space: nowrap;
+}
+#form-show-text.has-period {
+  padding-right: 130px;
+}

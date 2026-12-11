@@ -45,6 +45,9 @@ const EDITOR_USER_ID = '0326ac0c-fe0b-4be6-9b6e-8dcc9928e9a5';
 // 등록 폼 "공연명" 칸 안내문구(기본 / 관람일에 맞는 공연을 못 찾았을 때)
 const FORM_SHOW_PLACEHOLDER = "공연명을 입력해주세요.";
 const FORM_SHOW_PLACEHOLDER_NO_MATCH = "이 날짜의 공연이 없어요. 공연명을 입력해주세요.";
+// 관람평(필수) 글자 수 기준 — 공백을 뺀 앞뒤 기준(trim)으로 센다.
+const COMMENT_MIN_LEN = 5;
+const COMMENT_MAX_LEN = 300;
 
 // [랭킹 보류] 아직 공개하지 않음 - 다시 열 때 아래 주석을 풀기
 // 이번 달 랭킹에서 빼는 운영 계정 2개(공연장 홈페이지 인용 계정 + 잘보여유 에디터).
@@ -5430,7 +5433,7 @@ class SeatViewApp {
     if (labelEl) {
       const heading = document.getElementById("modal-seat-title") ? document.getElementById("modal-seat-title").textContent : "";
       const subheading = document.getElementById("modal-seat-stadium") ? document.getElementById("modal-seat-stadium").textContent : "";
-      labelEl.innerHTML = `${this.escapeHtml(subheading)}<br>${this.escapeHtml(heading)}`;
+      this.setFormSeatLabel(subheading, heading);
     }
 
     state.tempUploadedPhotos = ownPhotos.map(url => ({ type: "existing", url }));
@@ -6510,8 +6513,22 @@ class SeatViewApp {
           this.drawDiagonalWatermark(ctx, width, height);
 
           canvas.toBlob((blob) => {
-            if (blob) resolve(blob);
-            else reject(new Error("WebP 변환 실패"));
+            if (!blob) { reject(new Error("WebP 변환 실패")); return; }
+            if (blob.type === "image/webp") { resolve(blob); return; }
+            // WebP 인코딩을 못 하는 브라우저(주로 아이폰 사파리)는 조용히
+            // PNG로 만들어 버려 사진 한 장이 1MB 안팎이 된다. 그럴 때만 JPG로
+            // 다시 만든다. JPG는 투명을 못 담으니 흰 바탕 위에 그린다.
+            // WebP가 되는 브라우저는 위에서 이미 끝나므로 결과가 그대로다.
+            const jpgCanvas = document.createElement("canvas");
+            jpgCanvas.width = width;
+            jpgCanvas.height = height;
+            const jctx = jpgCanvas.getContext("2d");
+            jctx.fillStyle = "#ffffff";
+            jctx.fillRect(0, 0, width, height);
+            jctx.drawImage(canvas, 0, 0);
+            jpgCanvas.toBlob((jpgBlob) => {
+              resolve(jpgBlob && jpgBlob.type === "image/jpeg" ? jpgBlob : blob);
+            }, "image/jpeg", 0.75);
           }, "image/webp", quality);
         };
         img.onerror = reject;
@@ -6798,6 +6815,25 @@ class SeatViewApp {
         submitBtn.disabled = false;
         submitBtn.innerHTML = originalBtnHtml;
       }
+      return;
+    }
+
+    // 관람평도 필수(2026-12-10~): 공백 빼고 5자 이상 300자 이하.
+    // 에디터 운영 계정은 별점과 같은 이유로 제외.
+    const commentLen = document.getElementById("form-comment").value.trim().length;
+    if (!isRatingExemptAccount && (commentLen < COMMENT_MIN_LEN || commentLen > COMMENT_MAX_LEN)) {
+      await this.showAlertDialog(
+        "관람평 입력 필요",
+        commentLen > COMMENT_MAX_LEN
+          ? `관람평은 최대 ${COMMENT_MAX_LEN}자까지 입력할 수 있어요.`
+          : `관람평을 ${COMMENT_MIN_LEN}자 이상 입력해 주세요.\n시야가 어땠는지, 방해물은 없었는지 짧게 남겨주시면 다른 관객에게 큰 도움이 돼요.`
+      );
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = originalBtnHtml;
+      }
+      const commentEl = document.getElementById("form-comment");
+      if (commentEl) commentEl.focus();
       return;
     }
 
@@ -7350,6 +7386,26 @@ class SeatViewApp {
 
   // 관람일이 비어 있으면 "년-월-일"을 회색으로(style_v6.css #form-match-date.is-empty).
   // 코드로 값을 넣거나(form.reset, 수정 폼 채우기) 사용자가 고를 때마다 다시 맞춘다.
+  // 관람일 칸 아무 데나 눌러도 달력이 뜨게(오른쪽 달력 아이콘만이 아니라).
+  // showPicker()를 모르는 옛 브라우저는 원래 동작 그대로 둔다.
+  openMatchDatePicker(el) {
+    try { if (el && typeof el.showPicker === "function") el.showPicker(); } catch (e) { /* 이미 열려 있거나 지원 안 함 */ }
+  }
+
+  // 등록 폼 맨 위 좌석 띠: "충무아트센터 대극장 / 1층 B구역 9열 11번" 한 줄.
+  // 화면이 좁으면 공연장명만 말줄임(…)되고 좌석 번호는 항상 끝까지 보이게 둘로 나눠 넣는다.
+  setFormSeatLabel(venueName, seatText) {
+    const labelEl = document.getElementById("form-seat-info-label");
+    if (!labelEl) return;
+    const venue = document.createElement("span");
+    venue.className = "form-seat-venue";
+    venue.textContent = String(venueName || "").replace(/_/g, " ").trim();
+    const seat = document.createElement("span");
+    seat.className = "form-seat-seat";
+    seat.textContent = String(seatText || "").replace(/\s+/g, " ").trim();
+    labelEl.replaceChildren(venue, seat);
+  }
+
   syncMatchDateEmpty() {
     const dateEl = document.getElementById("form-match-date");
     if (dateEl) dateEl.classList.toggle("is-empty", !dateEl.value);
@@ -7369,6 +7425,7 @@ class SeatViewApp {
     state.formShowSelectedId = null;
     state.formShowTouched = false;
     state.formShowsLoadFailed = false;
+    this.updateFormShowPeriodHint();
   }
 
   async prepareFormShowField(venueId, prefill = {}) {
@@ -7420,6 +7477,7 @@ class SeatViewApp {
     }
     group.style.display = "";
     this.autoSelectFormShowByDate();
+    this.updateFormShowPeriodHint();
 
     // 관람일을 바꾸면 그 날짜에 하던 공연을 자동으로 채움(직접 입력한 뒤에는 안 바꿈)
     const dateEl = document.getElementById("form-match-date");
@@ -7437,8 +7495,10 @@ class SeatViewApp {
   findFormShowMatches(query) {
     const shows = state.formShows || [];
     const q = this.normalizeShowName(query);
-    if (!q) return shows.slice(0, 5);  // 빈칸에 포커스하면 최근 공연 5개
-    return shows.filter(s => this.normalizeShowName(s.show_name).includes(q)).slice(0, 6);
+    // 개수는 자르지 않는다 — 목록 칸이 5개 높이까지만 보이고 나머지는 스크롤
+    // (style_v6.css .show-suggest-list). 순서는 최근 시작한 공연이 맨 위.
+    if (!q) return shows;
+    return shows.filter(s => this.normalizeShowName(s.show_name).includes(q));
   }
 
   renderFormShowSuggestions() {
@@ -7451,7 +7511,10 @@ class SeatViewApp {
     box.innerHTML = "";
     state.formShowHighlight = -1;
     if (!matches.length || exact) { box.style.display = "none"; return; }
-    const fmt = (d) => d ? d.slice(2).replace(/-/g, ".") : "";  // "2026-11-24" → "26.11.24"
+    const fmt = (d) => d ? d.replace(/-/g, ".") : "";  // "2026-11-24" → "2026.11.24"
+    // 기기 현지 날짜 기준(toISOString은 UTC라 한국 오전 9시 전엔 하루 전 날짜가 됨)
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     matches.forEach((s, i) => {
       const item = document.createElement("div");
       item.className = "show-suggest-item";
@@ -7469,9 +7532,20 @@ class SeatViewApp {
       } else {
         name.textContent = s.show_name;
       }
+      // 같은 공연장에서 같은 작품을 다시 올리는 경우(재연·2차)가 있어서, 이름 바로
+      // 아래 줄에 기간을 붙여 구분한다. 지금 공연 중이면 "공연중"을 앞에 단다.
       const period = document.createElement("span");
       period.className = "show-suggest-period";
-      period.textContent = s.run_start ? `${fmt(s.run_start)} ~ ${fmt(s.run_end)}` : "";
+      if (s.run_start) {
+        const isNow = s.run_start <= today && (!s.run_end || s.run_end >= today);
+        if (isNow) {
+          const badge = document.createElement("span");
+          badge.className = "show-suggest-now";
+          badge.textContent = "공연중";
+          period.appendChild(badge);
+        }
+        period.append(`${fmt(s.run_start)} ~ ${fmt(s.run_end)}`);
+      }
       item.append(name, period);
       // blur보다 먼저 처리되도록 mousedown에서 고른다(click이면 blur로 목록이 먼저 닫힘)
       item.addEventListener("mousedown", (ev) => { ev.preventDefault(); this.pickFormShow(s); });
@@ -7492,12 +7566,38 @@ class SeatViewApp {
     state.formShowSelectedId = show.id;
     state.formShowTouched = true;
     this.hideFormShowSuggestions();
+    // 관람일이 고른 공연 기간 밖이면 잘못된 조합이니 관람일을 비운다
+    // (예: 날짜로 자동 채워진 공연을 지우고 다른 공연을 고른 경우).
+    const dateEl = document.getElementById("form-match-date");
+    const d = dateEl && dateEl.value;
+    if (d && show.run_start && (d < show.run_start || (show.run_end && d > show.run_end))) {
+      dateEl.value = "";
+      this.syncMatchDateEmpty();
+      this.showToast("📅", "선택한 공연 기간과 맞지 않아 관람일을 비웠어요. 다시 골라주세요.");
+    }
+    this.updateFormShowPeriodHint();
+  }
+
+  // 공연명 칸에 목록에서 고른 공연이 들어 있으면 칸 오른쪽에 기간을 작게 보여준다.
+  updateFormShowPeriodHint() {
+    const textEl = document.getElementById("form-show-text");
+    const hint = document.getElementById("form-show-selected-period");
+    if (!textEl || !hint) return;
+    const show = state.formShowSelectedId
+      ? (state.formShows || []).find(s => s.id === state.formShowSelectedId)
+      : null;
+    const fmt = (d) => d ? d.slice(2).replace(/-/g, ".") : "";
+    const on = !!(show && show.run_start && textEl.value === show.show_name);
+    hint.textContent = on ? `${fmt(show.run_start)} ~ ${fmt(show.run_end)}` : "";
+    hint.style.display = on ? "" : "none";
+    textEl.classList.toggle("has-period", on);
   }
 
   onFormShowInput() {
     state.formShowTouched = true;
     // 고른 뒤에 글자를 고치면 그 선택은 풀고, 저장할 때 이름으로 다시 맞춰 본다.
     state.formShowSelectedId = null;
+    this.updateFormShowPeriodHint();
     this.renderFormShowSuggestions();
   }
 
@@ -7516,7 +7616,11 @@ class SeatViewApp {
       state.formShowHighlight = e.key === "ArrowDown"
         ? (state.formShowHighlight + 1) % n
         : (state.formShowHighlight - 1 + n) % n;
-      box.querySelectorAll(".show-suggest-item").forEach((el, i) => el.classList.toggle("active", i === state.formShowHighlight));
+      box.querySelectorAll(".show-suggest-item").forEach((el, i) => {
+        el.classList.toggle("active", i === state.formShowHighlight);
+        // 목록이 5개 높이로 잘려 있으니 고른 줄이 보이게 스크롤
+        if (i === state.formShowHighlight) el.scrollIntoView({ block: "nearest" });
+      });
     } else if (e.key === "Enter") {
       // 목록이 열려 있을 때 엔터는 폼 제출 대신 공연 선택
       e.preventDefault();
@@ -7538,6 +7642,7 @@ class SeatViewApp {
     state.formShowSelectedId = hit ? hit.id : null;
     // 날짜는 넣었는데 그날 하던 공연이 목록에 없으면, 자동으로 안 채워진 이유를 안내문구로 알려 준다.
     textEl.placeholder = hit ? FORM_SHOW_PLACEHOLDER : FORM_SHOW_PLACEHOLDER_NO_MATCH;
+    this.updateFormShowPeriodHint();
   }
 
   // 저장할 값. null을 돌려주면 "이번 저장에서 공연 칸은 건드리지 않음" —
@@ -7601,7 +7706,7 @@ class SeatViewApp {
 
       const info = state.activeModalDisplayInfo || {};
       const labelEl = document.getElementById("form-seat-info-label");
-      if (labelEl) labelEl.innerHTML = `${this.escapeHtml(info.stadiumName || "")}<br>${this.escapeHtml(info.blockName || "")} ${this.escapeHtml(info.seatName || "")}`;
+      if (labelEl) this.setFormSeatLabel(info.stadiumName || "", `${info.blockName || ""} ${info.seatName || ""}`);
       const ratingGroupEl = document.getElementById("form-rating-group");
       if (ratingGroupEl) ratingGroupEl.style.display = "";
       this.resetFormRating(0);
@@ -7666,7 +7771,7 @@ class SeatViewApp {
 
     const labelEl = document.getElementById("form-seat-info-label");
     if (labelEl) {
-      labelEl.innerHTML = `${this.escapeHtml(stadiumName)}<br>${this.escapeHtml(seatInfo ? seatInfo.blockName : blockName)} ${this.escapeHtml(seatInfo ? seatInfo.seatName : seatName)}`;
+      this.setFormSeatLabel(stadiumName, `${seatInfo ? seatInfo.blockName : blockName} ${seatInfo ? seatInfo.seatName : seatName}`);
     }
     // 공연장과 동일하게 야구장도 시야 별점을 받는다.
     const ratingGroupEl = document.getElementById("form-rating-group");
@@ -8658,6 +8763,9 @@ class SeatViewApp {
     if (!counterEl || !textarea) return;
     const max = textarea.getAttribute("maxlength") || 120;
     counterEl.textContent = `${textarea.value.length}/${max}`;
+    // 1~4자만 쓴 상태면 숫자를 빨갛게 — 최소 5자 기준을 미리 알려준다.
+    const len = textarea.value.trim().length;
+    counterEl.style.color = (len > 0 && len < COMMENT_MIN_LEN) ? "#f87171" : "";
   }
 }
 

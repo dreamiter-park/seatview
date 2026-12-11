@@ -279,6 +279,14 @@ exports.handler = async (event) => {
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "strict-origin-when-cross-origin",
       "Content-Security-Policy": "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+      // 8-3 (2026-12-11): 정상 페이지(200)만 Netlify CDN에 1시간 저장해 두고 재사용한다.
+      // 같은 주소면 누가 오든(네이버·구글 봇, 방문자) 완전히 같은 HTML이라 검색엔진이 받는
+      // 내용·상태 코드·주소는 그대로이고, 함수 실행 횟수(Netlify 크레딧)만 줄어든다.
+      // 404·502 응답에는 넣지 않아 오류 페이지가 저장되지 않는다. 새로 배포하면 Netlify가
+      // 저장본을 전부 비운다. 브라우저에는 저장하지 않게(max-age=0) 해서 방문자 쪽은 지금과 같다.
+      // 새 후기가 검색용 HTML 문구(사진 수 등)에 반영되는 데 최대 2시간 걸릴 수 있다(화면은 즉시).
+      "Cache-Control": "public, max-age=0, must-revalidate",
+      "Netlify-CDN-Cache-Control": "public, durable, s-maxage=3600, stale-while-revalidate=3600",
     },
     body: html,
   };
