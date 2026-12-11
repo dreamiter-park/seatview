@@ -99,7 +99,7 @@
        (고정한 파일은 기존 @latest와 바이트 단위로 동일 — 동작 변화 없음. 버전을 올릴 땐 해시도 같이 갱신) -->
   <script src="https://unpkg.com/lucide@1.47.0/dist/umd/lucide.min.js" integrity="sha384-v15JX+vZHMR3T6LQR9N6e6wIKrKOdNTbdj8j+e5irqq3L9gCauJz2vGlUzomWyUp" crossorigin="anonymous"></script>
   <!-- Custom Styling -->
-  <link rel="stylesheet" href="/style_v6.css?v=6.20">
+  <link rel="stylesheet" href="/style_v6.css?v=6.29">
   <link rel="stylesheet" href="/map_style.css?v=2.2">
 </head>
 <body>
@@ -346,7 +346,8 @@
             <span class="venue-list-count" id="venue-list-count">총 0개</span>
             <select class="venue-sort-select" id="venue-sort-select" onchange="app.renderVenueList(document.getElementById('venue-search-input').value)">
               <option value="reviews">시야 많은순</option>
-              <option value="recent">신규 등록순</option>
+              <option value="latest">최근 시야 등록순</option>
+              <option value="recent">신규 공연장순</option>
               <option value="name">가나다순</option>
             </select>
           </div>
@@ -768,6 +769,9 @@
                 <!-- Ticket-verified badge in top-left corner (vouches for this
                      photo/seat match, not the uploader's account) -->
                 <div id="modal-seat-verified-badge" style="display: none; position: absolute; top: 12px; left: 12px; background: rgba(5, 150, 105, 0.9); color: #fff; font-size: 0.7rem; font-weight: 700; padding: 3px 9px; border-radius: 20px; z-index: 5; backdrop-filter: blur(4px); pointer-events: none;">✓ 인증됨</div>
+
+                <!-- 3-2 공연명 칩(오른쪽 위): 이 사진을 찍은 공연. 공연 연결이 없으면 숨김 -->
+                <div id="modal-seat-show-chip" class="modal-seat-show-chip" hidden><i data-lucide="drama"></i><span></span></div>
 
                 <!-- Image counter in bottom-right corner -->
                 <div id="modal-seat-counter" style="position: absolute; bottom: 12px; right: 12px; background: rgba(0, 0, 0, 0.55); color: rgba(255, 255, 255, 0.85); padding: 3px 8px; border-radius: 20px; font-size: 0.7rem; font-weight: 600; z-index: 5; backdrop-filter: blur(4px); pointer-events: none;">1 / 1</div>
@@ -1264,7 +1268,7 @@
   <!-- Supabase JS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0" integrity="sha384-JBR+x8blGwjDRO63aHCGiZMD4VNiTR4ZUGA+N6ZKLf3zNt1fK8IBpcgPaMrxqWBp" crossorigin="anonymous"></script>
   <script src="/stadiums/jamsil.js?v=4.5"></script>
-  <script src="/app_v6.js?v=10.37"></script>
+  <script src="/app_v6.js?v=10.45"></script>
 
   <!-- Kakao AdFit -->
   <script type="text/javascript" src="//t1.kakaocdn.net/kas/static/ba.min.js" async></script>

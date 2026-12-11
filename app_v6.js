@@ -2110,7 +2110,7 @@ class SeatViewApp {
           display_order: v.display_order,
           ins_dtm: v.ins_dtm,
           status: v.status || 'open',
-          reviewCount: 0
+          litSeatCount: 0
         }));
 
         // 공연장의 "현재/다음 공연"을 더 이상 venues.current_shows(수동
@@ -2145,39 +2145,82 @@ class SeatViewApp {
           console.error("공연 상영기간 로딩 에러:", showsErr);
         }
 
-        // 목록 정렬 기준: 등록된 시야 데이터가 많은 공연장 먼저, 같으면
-        // 기존 display_order 순 — 관리자가 정해둔 순서는 동률일 때의
-        // tie-breaker로만 쓰임. 리뷰→좌석→구역→공연장 순으로 FK를 타고
-        // 올라가야 해서(리뷰 테이블엔 venue_id가 직접 없음) 중첩 select로
-        // 한 번에 가져온다. 공식 홈페이지 인용 계정(OFFICIAL_SOURCE_USER_ID)의
-        // 리뷰는 여기서 제외한다 — 실제 리뷰가 하나도 없던 공연장이 그
-        // 계정이 사진 몇 장 가져다 쓴 것만으로 상위권에 오르는 건 이
-        // 정렬의 취지(실사용자 시야 데이터가 많은 순)에 안 맞는다. 좌석
-        // 상세(개별 층/구역) 쪽 카운트는 이 필터의 영향을 받지 않는다.
-        const { data: reviews, error: reviewErr } = await supabaseClient
+        // 목록 정렬 기준: 등록된 시야가 많은 공연장 먼저, 같으면 기존 display_order 순
+        // (관리자가 정해둔 순서는 동률일 때의 tie-breaker로만 쓰임). 리뷰→좌석→구역→공연장 순으로
+        // FK를 타고 올라가야 해서(리뷰 테이블엔 venue_id가 직접 없음) 중첩 select로 한 번에 가져온다.
+        //
+        // 사이트 전체 시야 카운팅 기준(2026-12-11 운영자 결정): "시야 사진이 있는 좌석 수"
+        //  - 한 좌석에 후기가 여러 건이어도 1석 (좌석 배치도에서 불이 켜지는 좌석 수와 같음)
+        //  - 공연장 공식 시야(OFFICIAL_SOURCE_USER_ID 인용)도 포함 — 배치도에서도 켜지니까
+        //  - 숨김(is_blocked) 후기와 사진 없는 후기는 제외
+        // 공연장 상세 층 탭 숫자(get_venue_floor_photo_counts RPC)와 같은 기준이라, 카드 숫자 =
+        // 층 탭 숫자 합이 된다. 카드 숫자·"시야 많은순"·"최근 시야 등록순" 모두 이 기준.
+        //
+        // Supabase는 한 번에 최대 1,000행만 돌려준다 — 1,000건씩 나눠 끝까지 받아 온다.
+        const reviews = await this.fetchAllRows(() => supabaseClient
           .from('musical_seat_reviews')
-          .select('user_id, musical_seats(musical_blocks(venue_id))')
-          .neq('user_id', OFFICIAL_SOURCE_USER_ID);
-        if (!reviewErr && reviews) {
-          const countByVenue = {};
+          .select('musical_seat_id, ins_dtm, is_blocked, image_urls, musical_seats(musical_blocks(venue_id))')
+          .eq('is_blocked', false)
+          .order('id', { ascending: true }));
+        if (reviews) {
+          const litSeatsByVenue = {};
+          const latestByVenue = {};
           reviews.forEach(r => {
             const venueId = r.musical_seats && r.musical_seats.musical_blocks
               ? r.musical_seats.musical_blocks.venue_id
               : null;
-            if (venueId != null) countByVenue[venueId] = (countByVenue[venueId] || 0) + 1;
+            if (venueId == null) return;
+            if (!Array.isArray(r.image_urls) || r.image_urls.length === 0) return;
+            (litSeatsByVenue[venueId] = litSeatsByVenue[venueId] || new Set()).add(r.musical_seat_id);
+            // 7-4 "최근 시야 등록순": 공연장마다 가장 최근에 올라온 시야의 등록 시각
+            if (r.ins_dtm && (!latestByVenue[venueId] || r.ins_dtm > latestByVenue[venueId])) {
+              latestByVenue[venueId] = r.ins_dtm;
+            }
           });
-          VENUES_DB.forEach(v => { v.reviewCount = countByVenue[v.id] || 0; });
+          VENUES_DB.forEach(v => {
+            v.litSeatCount = litSeatsByVenue[v.id] ? litSeatsByVenue[v.id].size : 0;
+            v.latestReviewAt = latestByVenue[v.id] || null;
+          });
         }
 
         const originalOrder = new Map(VENUES_DB.map((v, i) => [v.id, i]));
         VENUES_DB.sort((a, b) => {
-          if (b.reviewCount !== a.reviewCount) return b.reviewCount - a.reviewCount;
+          if ((b.litSeatCount || 0) !== (a.litSeatCount || 0)) return (b.litSeatCount || 0) - (a.litSeatCount || 0);
           return originalOrder.get(a.id) - originalOrder.get(b.id);
         });
       }
     } catch (e) {
       console.error("공연장 목록 로딩 에러:", e);
     }
+  }
+
+  // 공연 번호 목록 → { 번호: 공연명 }. 같은 방문 중 이미 받은 번호는 다시 묻지 않는다.
+  async fetchShowNames(ids) {
+    this._showNameCache = this._showNameCache || {};
+    const need = [...new Set((ids || []).filter(id => id != null && !(id in this._showNameCache)))];
+    if (need.length && supabaseClient) {
+      try {
+        const { data, error } = await supabaseClient.from('musical_shows').select('id, show_name').in('id', need);
+        if (!error && data) data.forEach(s => { this._showNameCache[s.id] = s.show_name; });
+      } catch (e) {
+        console.warn("공연명 불러오기 실패:", e);
+      }
+    }
+    return this._showNameCache;
+  }
+
+  // Supabase(PostgREST)는 요청 한 번에 최대 1,000행까지만 준다. makeQuery()는
+  // 매번 새 쿼리를 만들어 돌려주는 함수(정렬 포함)여야 하고, 1,000행씩 끝까지 받아 합친다.
+  // 실패하면 null.
+  async fetchAllRows(makeQuery, pageSize = 1000) {
+    const rows = [];
+    for (let from = 0; from < 50000; from += pageSize) {
+      const { data, error } = await makeQuery().range(from, from + pageSize - 1);
+      if (error) { console.error("fetchAllRows 에러:", error); return null; }
+      rows.push(...(data || []));
+      if (!data || data.length < pageSize) break;
+    }
+    return rows;
   }
 
   // filterText: live substring match on venue name (2+ chars, from the
@@ -2232,6 +2275,12 @@ class SeatViewApp {
       venues = venues.slice().sort((a, b) => new Date(b.ins_dtm || 0) - new Date(a.ins_dtm || 0));
     } else if (sortMode === "name") {
       venues = venues.slice().sort((a, b) => a.name.localeCompare(b.name, "ko"));
+    } else if (sortMode === "latest") {
+      // 7-4: 시야가 가장 최근에 올라온 공연장 먼저. 시야가 하나도 없으면 맨 뒤(기존 순서 유지).
+      venues = venues.slice().sort((a, b) => {
+        const A = a.latestReviewAt || "", B = b.latestReviewAt || "";
+        return A === B ? 0 : (A > B ? -1 : 1);
+      });
     }
 
     const countEl = document.getElementById("venue-list-count");
@@ -2270,6 +2319,7 @@ class SeatViewApp {
           });
         }, { rootMargin: "300px 0px" })
       : null;
+
 
     venues.forEach((venue, index) => {
       if (showAds && index === nextAdIndex) {
@@ -2320,13 +2370,19 @@ class SeatViewApp {
       } else if (venue.nextShow) {
         showsHtml = `<span class="stadium-card-team stadium-card-team-upcoming">공연예정 [${this.escapeHtml(venue.nextShow)}]</span>`;
       }
+      // 7-1: 오른쪽 아래(주소 줄 끝) 시야 사진 있는 좌석 수(공식 시야 포함, 층 탭 합계와 같음).
+      // 공연명·공연장명이 주인공이라 바탕 없는 작은 글씨로만. 0이면 표시 안 함.
+      const seatViewCount = venue.litSeatCount || 0;
+      const countHtml = (!isPreparing && seatViewCount > 0)
+        ? `<span class="venue-view-count" aria-label="시야 등록 좌석 ${seatViewCount}석"><i data-lucide="camera"></i>${seatViewCount.toLocaleString("ko-KR")}</span>`
+        : "";
       card.innerHTML = isPreparing
         ? `<div class="stadium-card-preparing-overlay"><i data-lucide="lock"></i><span class="preparing-label">준비중</span><span class="preparing-name">${this.escapeHtml(venue.name)}</span></div>`
         : `
         <div class="stadium-card-main">
           ${showsHtml ? `<div class="stadium-card-team-container" style="display: flex; flex-wrap: wrap; gap: 4px;">${showsHtml}</div>` : ""}
           <h3 class="stadium-card-name">${this.escapeHtml(venue.name)}</h3>
-          <span class="stadium-card-location"><i data-lucide="map-pin"></i> ${this.escapeHtml(venue.location)}</span>
+          <span class="stadium-card-location"><i data-lucide="map-pin"></i> <span class="venue-card-address">${this.escapeHtml(venue.location)}</span>${countHtml}</span>
         </div>
       `;
       container.appendChild(card);
@@ -5182,6 +5238,8 @@ class SeatViewApp {
 
         if (!error && reviews && reviews.length > 0) {
           const nickMap = await this.fetchNicknames(reviews.filter(r => !r.is_anonymous).map(r => r.user_id));
+          // 3-2 공연명 칩: 후기에 연결된 공연 번호 → 공연명 (한 번 받은 건 기억해 둠)
+          const showNames = isMusical ? await this.fetchShowNames(reviews.map(r => r.musical_show_id)) : {};
           const dbImages = [];
           reviews.forEach(rev => {
             const urls = Array.isArray(rev.image_urls) ? rev.image_urls : [];
@@ -5217,6 +5275,8 @@ class SeatViewApp {
                 // 관람한 공연(수집용, 화면 미노출) — 본인 후기 수정 폼에서 되살리는 용도
                 musicalShowId: rev.musical_show_id || null,
                 showNameText: rev.show_name_text || null,
+                // 화면에 보여줄 공연명(3-2): 목록에서 고른 공연이면 그 이름, 직접 입력이면 입력한 글자
+                showName: (rev.musical_show_id && showNames[rev.musical_show_id]) || rev.show_name_text || null,
                 // \uAD00\uB78C\uC77C\uC774 \uC788\uC73C\uBA74 \uADF8\uAC78 \uBCF4\uC5EC\uC8FC\uACE0, \uC5C6\uC73C\uBA74 \uB4F1\uB85D\uC77C(ins_dtm)\uB85C \uB300\uCCB4.
                 date: rev.watched_date || uploaderDate.split('T')[0]
               });
@@ -5543,6 +5603,15 @@ class SeatViewApp {
     }
     const verifiedBadgeEl = document.getElementById("modal-seat-verified-badge");
     if (verifiedBadgeEl) verifiedBadgeEl.style.display = curImg.isTicketVerified ? "block" : "none";
+    // 3-2: 이 사진을 찍은 공연명(공연 연결이 있을 때만). textContent라 공연명에 태그가 섞여도 글자로만 보인다.
+    const showChipEl = document.getElementById("modal-seat-show-chip");
+    if (showChipEl) {
+      const showName = (curImg.showName || "").trim();
+      const nameSpan = showChipEl.querySelector("span");
+      if (nameSpan) nameSpan.textContent = showName;
+      showChipEl.title = showName;
+      showChipEl.hidden = !showName;
+    }
     if (dateEl) {
       // Unlabeled, a bare date is ambiguous — it could be the day the
       // reviewer actually watched the show, or (when they skipped that
