@@ -5701,3 +5701,145 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 야구장 구장 정보 탭 > 다가오는 경기(시안). 공연장 공연 일정 카드처럼
+   선 대신 배경 채운 줄로 나누고, 왼쪽 날짜·시간 / 오른쪽 대진. 홈 팀만 굵게. */
+.stadium-game-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.stadium-game-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.stadium-game-when {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 72px;
+  flex-shrink: 0;
+}
+
+.stadium-game-date {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.stadium-game-date.is-sat { color: #93c5fd; }
+.stadium-game-date.is-sun { color: #fca5a5; }
+
+.stadium-game-time {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
+.stadium-game-match {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.stadium-game-team.is-home {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.stadium-game-vs {
+  font-size: 0.68rem;
+  color: var(--text-muted, var(--text-secondary));
+  opacity: 0.8;
+}
+
+.stadium-game-note {
+  margin: 8px 2px 0;
+  font-size: 0.68rem;
+  color: var(--text-muted, var(--text-secondary));
+}
+
+.stadium-game-team {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.stadium-game-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* 오른쪽 끝 남은 날짜 칩 — 내일·오늘만 보라색으로 살짝 강조 */
+.stadium-game-dday {
+  flex-shrink: 0;
+  min-width: 40px;
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.stadium-game-dday.is-soon {
+  color: #c4b5fd;
+  background: rgba(167, 139, 250, 0.16);
+}
+
+/* 기본은 3경기만, "일정 더보기"로 나머지 펼침 */
+.stadium-game-list:not(.is-open) .stadium-game-item.is-folded {
+  display: none;
+}
+
+.stadium-game-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stadium-game-more:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.stadium-game-more svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* 경기 일정이 하나도 없을 때(비시즌) 안내 */
+.stadium-game-empty {
+  margin-top: 8px;
+  padding: 14px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  text-align: center;
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}

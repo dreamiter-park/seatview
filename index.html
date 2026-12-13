@@ -99,7 +99,7 @@
        (고정한 파일은 기존 @latest와 바이트 단위로 동일 — 동작 변화 없음. 버전을 올릴 땐 해시도 같이 갱신) -->
   <script src="https://unpkg.com/lucide@1.47.0/dist/umd/lucide.min.js" integrity="sha384-v15JX+vZHMR3T6LQR9N6e6wIKrKOdNTbdj8j+e5irqq3L9gCauJz2vGlUzomWyUp" crossorigin="anonymous"></script>
   <!-- Custom Styling -->
-  <link rel="stylesheet" href="/style_v6.css?v=6.29">
+  <link rel="stylesheet" href="/style_v6.css?v=6.33">
   <link rel="stylesheet" href="/map_style.css?v=2.2">
 </head>
 <body>
@@ -195,7 +195,7 @@
             <p class="site-footer-contact">배너 광고 문의 · 오류 제보는 언제든 <a href="mailto:j2mi.help@gmail.com">j2mi.help@gmail.com</a>로 남겨주세요!</p>
             <p class="site-footer-notice">시야 사진 사용을 원하시면 위 메일로 협업 요청 바랍니다.<br>출처 표기 없는 무단 상업적 이용은 금지됩니다.</p>
             <p class="site-footer-business">사업자명: 제이투미(J2MI)</p>
-            <p class="site-footer-copy"><span onclick="app.navigateTo('stadiums-soccer')" style="cursor: default;">© 2026</span> 잘보여유. All rights <span onclick="app.navigateTo('stadiums-lab')" style="cursor: default;">reserved.</span></p>
+            <p class="site-footer-copy"><span onclick="app.navigateTo('stadiums-soccer')" style="cursor: default;">© 2026</span> 잘보여유. All rights reserved.</p>
           </footer>
         </section>
 
@@ -316,6 +316,12 @@
             </div>
 
             <div id="smlab-tab-info" class="tab-pane">
+              <!-- 다가오는 경기(시안) — app.js renderStadiumGames(). 실제 일정 데이터가 생기기 전까지는
+                   로컬에서만 샘플로 보이고, 운영에서는 숨김. -->
+              <div class="info-card" id="smlab-info-games-card" style="display: none;">
+                <h4>⚾ 다가오는 경기</h4>
+                <div class="info-text" id="smlab-info-games"></div>
+              </div>
               <div class="info-card">
                 <h4>🍔 대표 맛집 및 먹거리</h4>
                 <div class="info-text" id="smlab-info-food">정보를 불러오는 중입니다...</div>
@@ -1268,7 +1274,7 @@
   <!-- Supabase JS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0" integrity="sha384-JBR+x8blGwjDRO63aHCGiZMD4VNiTR4ZUGA+N6ZKLf3zNt1fK8IBpcgPaMrxqWBp" crossorigin="anonymous"></script>
   <script src="/stadiums/jamsil.js?v=4.5"></script>
-  <script src="/app_v6.js?v=10.45"></script>
+  <script src="/app_v6.js?v=10.50"></script>
 
   <!-- Kakao AdFit -->
   <script type="text/javascript" src="//t1.kakaocdn.net/kas/static/ba.min.js" async></script>

@@ -104,6 +104,8 @@ const IS_LOCAL_DEV = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)
 // 로컬에서 주소 끝에 ?labopt=1 을 붙여 열면 서비스용(가벼운) SVG 로 확인할 수 있다.
 // 화면 이동 때 주소창의 ?..... 가 지워지므로 페이지를 열 때 딱 한 번만 읽어 둔다.
 const LAB_USE_OPT_SVG = new URLSearchParams(window.location.search).has("labopt");
+// 야구장 "다가오는 경기" 시안: 로컬에서 ?nogames 로 열면 일정 없음(비시즌) 화면을 확인할 수 있다.
+const STADIUM_GAMES_PREVIEW_EMPTY = new URLSearchParams(window.location.search).has("nogames");
 // 구장 목록 검색에서 공식 이름 말고도 찾을 수 있게 하는 별칭 (예: 서울월드컵경기장 = 상암).
 const STADIUM_SEARCH_ALIASES = {
   sangam: ["상암", "상암동", "상암월드컵경기장", "상암경기장"],
@@ -669,6 +671,8 @@ class SeatViewApp {
       this.renderStadiumList();
       this.checkUserSession();
       if (this._deepLinkStadium) this.openStadiumDeepLink(this._deepLinkStadium);
+      // 구장 카드 오른쪽 아래 시야 숫자 — 목록을 먼저 그린 뒤 따로 세서, 다 세면 보고 있는 목록만 다시 그린다.
+      this.loadStadiumPhotoCounts().then(() => this.refreshVisibleStadiumList());
     });
     this.loadVenues().then(() => {
       this.renderVenueList();
@@ -832,6 +836,9 @@ class SeatViewApp {
             // Visual style stays the same as a normal card either way.
             card.className = "category-card";
             const isComingSoon = cat.badge_text === "TO BE";
+            // 마이페이지 빈 화면의 "야구장 둘러보러 가기" 버튼도 같은 기준(TO BE면 안내 팝업)을 쓰도록 기억해 둔다.
+            state.categoryComingSoon = state.categoryComingSoon || {};
+            state.categoryComingSoon[cat.id] = isComingSoon;
 
             if (isComingSoon) {
               card.onclick = () => this.showCategoryComingSoon(cat.name);
@@ -1875,6 +1882,45 @@ class SeatViewApp {
 
   // opts (LAB 화면용): containerId = 카드를 그릴 곳, onOpen(st) = 카드 클릭
   // 동작, noAds = 광고 카드 없이. 아무것도 안 주면 예전과 완전히 동일.
+  // 야구장·축구장 카드의 시야 숫자 = 사이트 공통 기준(공연장 카드·층 탭과 같음):
+  // 시야 사진이 있는 좌석 수. 공식 시야 포함, 숨긴 후기·사진 없는 후기 제외, 한 좌석에 후기 여러 개면 1석.
+  // 결과는 STADIUMS_DB 각 구장의 litSeatCount 에 넣는다(구장 id 는 문자열, DB 는 숫자 db_id 로 매칭).
+  async loadStadiumPhotoCounts() {
+    if (!supabaseClient) return;
+    try {
+      const rows = await this.fetchAllRows(() => supabaseClient
+        .from('baseball_seat_reviews')
+        .select('baseball_seat_id, image_urls, baseball_seats(baseball_blocks(stadium_id))')
+        .eq('is_blocked', false)
+        .order('id', { ascending: true }));
+      const seatsByStadium = new Map();
+      rows.forEach(r => {
+        if (!Array.isArray(r.image_urls) || r.image_urls.length === 0) return;
+        const sid = r.baseball_seats && r.baseball_seats.baseball_blocks ? r.baseball_seats.baseball_blocks.stadium_id : null;
+        if (sid == null) return;
+        if (!seatsByStadium.has(sid)) seatsByStadium.set(sid, new Set());
+        seatsByStadium.get(sid).add(r.baseball_seat_id);
+      });
+      STADIUMS_DB.forEach(st => {
+        const set = seatsByStadium.get(st.db_id);
+        st.litSeatCount = set ? set.size : 0;
+      });
+    } catch (e) {
+      console.warn("야구장 시야 개수 집계 실패:", e);
+    }
+  }
+
+  // 지금 보고 있는 화면이 야구장/축구장 목록이면 그 목록만 다시 그린다(검색어 유지).
+  refreshVisibleStadiumList() {
+    if (state.currentView === "stadiums-lab") {
+      const input = document.getElementById("stadium-lab-search-input");
+      this.renderStadiumList(this.stadiumLabListOpts(input ? input.value : ""));
+    } else if (state.currentView === "stadiums-soccer") {
+      const input = document.getElementById("stadium-soccer-search-input");
+      this.renderStadiumList(this.stadiumSoccerListOpts(input ? input.value : ""));
+    }
+  }
+
   renderStadiumList(opts = {}) {
     const container = document.getElementById(opts.containerId || "stadium-grid-container");
     if (!container) return;
@@ -1987,7 +2033,7 @@ class SeatViewApp {
             ${teamsHtml}
           </div>
           <h3 class="stadium-card-name">${this.escapeHtml(st.name)}</h3>
-          <span class="stadium-card-location"><i data-lucide="map-pin"></i> ${this.escapeHtml(st.location.split(" ").slice(0, 2).join(" "))}</span>
+          <span class="stadium-card-location"><i data-lucide="map-pin"></i> <span class="venue-card-address">${this.escapeHtml(String(st.location || "").split(" ").slice(0, 2).join(" "))}</span>${st.litSeatCount > 0 ? `<span class="venue-view-count" aria-label="시야 등록 좌석 ${st.litSeatCount}석"><i data-lucide="camera"></i>${st.litSeatCount.toLocaleString()}</span>` : ""}</span>
         </div>
       `;
       container.appendChild(card);
@@ -3308,6 +3354,12 @@ class SeatViewApp {
   async openStadiumMapLab(stadiumId) {
     const stadium = STADIUMS_DB.find(st => st.id === stadiumId);
     if (!stadium) return;
+    // 준비중 구장은 주소(/stadium/jamsil 등)로 직접 들어와도 열지 않는다 — 목록 카드와 같은 안내.
+    // 지금 열린 구장은 DB stadiums.status = 'open' 인 고척·수원(야구), 서울월드컵경기장(축구)뿐.
+    if (stadium.status === "preparing") {
+      this.showItemPreparing(stadium.name);
+      return;
+    }
     const cfg = STADIUM_MAP_LAB[stadiumId];
     if (!cfg) {
       this.showToast("🧪", `${stadium.name} 배치도는 아직 준비 중이에요. (지금은 고척만 테스트 중)`);
@@ -3338,6 +3390,7 @@ class SeatViewApp {
     setInfo("smlab-info-food", stadium.food_info, "등록된 맛집 정보가 없습니다.");
     setInfo("smlab-info-parking", stadium.parking_info, "등록된 주차 정보가 없습니다.");
     setInfo("smlab-info-sunlight", stadium.sunlight_info, "등록된 햇빛 정보가 없습니다.");
+    this.renderStadiumGames(stadium);
     this.smlabSwitchTab("map");
 
     // 화면부터 보여 주고 SVG는 그 안에서 불러온다(크기 계산에 보이는 상태가 필요).
@@ -3488,6 +3541,114 @@ class SeatViewApp {
         if (rel > 1.001) this.smlabApplyZoom(this._smlab.min * rel);
       }
     }
+  }
+
+  // 구장 정보 탭 맨 위 "다가오는 경기"(시안, 2026-12-13). 공연장 정보 탭의 공연 일정과 짝.
+  // 아직 경기 일정 표가 없어서 로컬(localhost)에서만 샘플 20경기로 그려 보고,
+  // 운영 주소에서는 카드를 숨긴다 — 이 코드가 다른 수정과 같이 배포돼도 사용자에겐 안 보임.
+  // 실제 도입 시: 시즌 일정을 표(구장·일시·원정·홈·비고)에 한 번에 넣고, 오늘 이후 가까운 순으로 STADIUM_GAMES_MAX개.
+  renderStadiumGames(stadium) {
+    const card = document.getElementById("smlab-info-games-card");
+    const box = document.getElementById("smlab-info-games");
+    if (!card || !box) return;
+    const isLocal = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+    if (!isLocal || !stadium) { card.style.display = "none"; return; }
+    card.style.display = "";
+
+    const STADIUM_GAMES_MAX = 6;
+    // 로컬에서 주소 끝에 ?nogames 를 붙여 열면 "일정 없음" 화면을 미리 볼 수 있다.
+    const games = STADIUM_GAMES_PREVIEW_EMPTY ? [] : this.buildSampleStadiumGames(stadium, 20);
+    const now = new Date();
+    const upcoming = games.filter(g => g.at > now).slice(0, STADIUM_GAMES_MAX);
+    if (upcoming.length === 0) {
+      // 등록된 경기가 없으면(비시즌) 안내 한 줄만 — 더보기 버튼도 만들지 않는다.
+      box.innerHTML = `<div class="stadium-game-empty">⚾ 아직 시즌 개막 전이에요.<br>경기 일정이 발표되면 여기에서 알려드릴게요.</div>`;
+      return;
+    }
+    const days = ["일", "월", "화", "수", "목", "금", "토"];
+    const pad = n => String(n).padStart(2, "0");
+    const homeSet = new Set(this.stadiumHomeTeams(stadium));
+    // 팀 구분용 작은 색 점(로고는 쓰지 않음). 어두운 배경에서도 보이게 밝은 톤으로.
+    const TEAM_DOT = { KIA: "#f0475b", 삼성: "#4b8df0", LG: "#e0457b", 두산: "#8f8ce0", KT: "#cfcfd6", SSG: "#e8505b", 롯데: "#5b8fe0", 한화: "#ff8a3d", NC: "#6f93c9", 키움: "#c2456a" };
+    const team = t => `<span class="stadium-game-team${homeSet.has(t) ? " is-home" : ""}"><span class="stadium-game-dot" style="background:${TEAM_DOT[t] || "#9ca3af"}"></span>${this.escapeHtml(t)}</span>`;
+    const today0 = new Date(now); today0.setHours(0, 0, 0, 0);
+    const dday = at => {
+      const a = new Date(at); a.setHours(0, 0, 0, 0);
+      const n = Math.round((a - today0) / 86400000);
+      return n <= 0 ? "오늘" : (n === 1 ? "내일" : `D-${n}`);
+    };
+    // 기본은 가까운 STADIUM_GAMES_FOLDED개만, 나머지는 "일정 더보기"로 펼침
+    // (6개를 다 펼쳐 두면 아래 맛집·주차 카드가 휴대폰 첫 화면 밖으로 밀려남).
+    const STADIUM_GAMES_FOLDED = 3;
+    const hiddenCount = Math.max(0, upcoming.length - STADIUM_GAMES_FOLDED);
+    box.innerHTML = `<div class="stadium-game-list" id="stadium-game-list">${upcoming.map((g, i) => {
+      const d = g.at;
+      const dow = d.getDay();
+      const dowCls = dow === 0 ? " is-sun" : (dow === 6 ? " is-sat" : "");
+      const dd = dday(d);
+      return `<div class="stadium-game-item${i >= STADIUM_GAMES_FOLDED ? " is-folded" : ""}">
+        <div class="stadium-game-when">
+          <span class="stadium-game-date${dowCls}">${d.getMonth() + 1}.${pad(d.getDate())} (${days[dow]})</span>
+          <span class="stadium-game-time">${pad(d.getHours())}:${pad(d.getMinutes())}</span>
+        </div>
+        <div class="stadium-game-match">${team(g.away)}<span class="stadium-game-vs">vs</span>${team(g.home)}</div>
+        <span class="stadium-game-dday${dd === "오늘" || dd === "내일" ? " is-soon" : ""}">${dd}</span>
+      </div>`;
+    }).join("")}</div>
+    ${hiddenCount > 0 ? `<button type="button" class="stadium-game-more" onclick="app.toggleStadiumGames(this)" aria-expanded="false" data-count="${upcoming.length}">일정 더보기 (${upcoming.length}) <i data-lucide="chevron-down"></i></button>` : ""}
+    <p class="stadium-game-note">샘플 일정(로컬 시안) · 일정은 구단 사정·우천으로 바뀔 수 있어요</p>`;
+    if (window.lucide) lucide.createIcons();
+  }
+
+  // 마이페이지 야구장 탭이 비었을 때 "야구장 둘러보러 가기" — 홈 카드와 같은 기준:
+  // categories.badge_text 가 "TO BE"면 안내 팝업, 아니면(NEW 등) 야구장 목록으로.
+  openBaseballFromEmptyState() {
+    const comingSoon = !state.categoryComingSoon || state.categoryComingSoon.baseball !== false;
+    if (comingSoon) this.showCategoryComingSoon("프로야구장");
+    else this.navigateTo("stadiums-lab");
+  }
+
+  // "일정 더보기" ↔ "접기"
+  toggleStadiumGames(btn) {
+    const list = document.getElementById("stadium-game-list");
+    if (!list || !btn) return;
+    const open = list.classList.toggle("is-open");
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+    btn.innerHTML = open
+      ? `접기 <i data-lucide="chevron-up"></i>`
+      : `일정 더보기 (${btn.dataset.count}) <i data-lucide="chevron-down"></i>`;
+    if (window.lucide) lucide.createIcons();
+  }
+
+  // 구장의 홈 팀 짧은 이름들 (stadium.team 은 "LG / 두산" 처럼 슬래시로 이어진 문자열)
+  stadiumHomeTeams(stadium) {
+    const raw = String((stadium && stadium.team) || "");
+    return raw.split("/").map(s => s.trim().split(/\s+/)[0]).filter(Boolean);
+  }
+
+  // 시안용 샘플 경기: 내일부터 3연전 단위, 월요일 휴식, 평일 18:30 / 토 17:00 / 일 14:00.
+  // 홈 팀이 둘인 구장(잠실)은 시리즈마다 번갈아 홈. 저장하지 않고 화면에만 쓴다.
+  buildSampleStadiumGames(stadium, count) {
+    const KBO = ["KIA", "삼성", "LG", "두산", "KT", "SSG", "롯데", "한화", "NC", "키움"];
+    let homes = this.stadiumHomeTeams(stadium).filter(t => KBO.includes(t));
+    if (homes.length === 0) homes = ["홈팀"];
+    const opponents = KBO.filter(t => !homes.includes(t));
+    const games = [];
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    let series = 0;
+    let inSeries = 0;
+    while (games.length < count) {
+      d.setDate(d.getDate() + 1);
+      const dow = d.getDay();
+      if (dow === 1) { if (inSeries) { series++; inSeries = 0; } continue; }
+      const at = new Date(d);
+      if (dow === 6) at.setHours(17, 0); else if (dow === 0) at.setHours(14, 0); else at.setHours(18, 30);
+      games.push({ at, home: homes[series % homes.length], away: opponents[series % opponents.length] });
+      inSeries++;
+      if (inSeries === 3) { series++; inSeries = 0; }
+    }
+    return games;
   }
 
   // 지도 위 등급 필터 칩: "전체" + 연결된 구역이 실제로 갖고 있는 등급들.
@@ -4560,6 +4721,9 @@ class SeatViewApp {
             const { data: reviews, error: revErr } = await supabaseClient
               .from('baseball_seat_reviews')
               .select('baseball_seat_id, image_urls, user_id')
+              // 공연장과 동일하게 관리자가 숨긴 후기는 불 켜기에서 뺀다
+              // (안 빼면 숨긴 후기만 있는 좌석이 파란불인데 눌러보면 사진이 없음).
+              .eq('is_blocked', false)
               .in('baseball_seat_id', seatIds.slice(i, i + 300));
 
             if (!revErr && reviews) {
@@ -6225,7 +6389,7 @@ class SeatViewApp {
       // "\uC900\uBE44 \uC911" \uC548\uB0B4\uB85C \uB9C9\uB294\uB2E4 \u2014 \uC2E4\uC81C \uC57C\uAD6C\uC7A5 \uBAA9\uB85D\uC73C\uB85C \uB4E4\uC5B4\uAC00\uC9C0\uC9C0 \uC54A\uAC8C.
       const emptyNavAction = activeCategory === "musical"
         ? "app.navigateTo('venues')"
-        : "app.showCategoryComingSoon('\uD504\uB85C\uC57C\uAD6C\uC7A5')";
+        : "app.openBaseballFromEmptyState()";
       const emptyLabel = activeCategory === "musical" ? "\uACF5\uC5F0\uC7A5 \uB458\uB7EC\uBCF4\uB7EC \uAC00\uAE30" : "\uC57C\uAD6C\uC7A5 \uB458\uB7EC\uBCF4\uB7EC \uAC00\uAE30";
       archiveContainer.innerHTML = `
         <div class="compare-empty" style="border-style: solid;">
@@ -7189,6 +7353,7 @@ class SeatViewApp {
         // it's only ever computed once at app init, so a fresh registration
         // never bumps this venue up the list until a full page reload.
         if (isMusical) this.loadVenues().then(() => this.renderVenueList());
+        else this.loadStadiumPhotoCounts();  // 야구장·축구장 카드 시야 숫자도 바로 갱신(목록으로 돌아가면 새 숫자로 그려짐)
       } catch (error) {
         console.warn("Supabase review insert warning:", error);
         // Every branch here must return (never fall through) — this used to
@@ -7292,6 +7457,7 @@ class SeatViewApp {
     } else {
       state.tickets = state.tickets.filter(t => String(t.id) !== String(id));
       localStorage.setItem("seatview_tickets", JSON.stringify(state.tickets));
+      this.loadStadiumPhotoCounts();
     }
     this.renderTicketbook();
     this.showToast("🗑️", "기록이 삭제되었습니다.");
@@ -7845,6 +8011,9 @@ class SeatViewApp {
     // 공연장과 동일하게 야구장도 시야 별점을 받는다.
     const ratingGroupEl = document.getElementById("form-rating-group");
     if (ratingGroupEl) ratingGroupEl.style.display = "";
+    // 별점은 form.reset()으로 안 비워지므로 공연장과 같이 따로 0으로 되돌린다
+    // (안 하면 직전 좌석에서 준 별점이 다음 좌석 등록 화면에 남음).
+    this.resetFormRating(0);
     this.setTicketDateFieldDefaults();
     // 관람한 공연은 공연장 전용 — 야구장·축구장 등록 폼에서는 숨긴다.
     this.hideFormShowField();
