@@ -45,6 +45,7 @@ const EDITOR_USER_ID = '0326ac0c-fe0b-4be6-9b6e-8dcc9928e9a5';
 // 등록 폼 "공연명" 칸 안내문구(기본 / 관람일에 맞는 공연을 못 찾았을 때)
 const FORM_SHOW_PLACEHOLDER = "공연명을 입력해주세요.";
 const FORM_SHOW_PLACEHOLDER_NO_MATCH = "이 날짜의 공연이 없어요. 공연명을 입력해주세요.";
+const FORM_SHOW_PLACEHOLDER_MULTI = "이 날짜에 공연이 여러 개예요. 관람한 공연을 선택해주세요.";
 // 관람평(필수) 글자 수 기준 — 공백을 뺀 앞뒤 기준(trim)으로 센다.
 const COMMENT_MIN_LEN = 5;
 const COMMENT_MAX_LEN = 300;
@@ -2841,6 +2842,10 @@ class SeatViewApp {
       const { data: counts, error } = await supabaseClient
         .rpc('get_venue_floor_photo_counts', { p_venue_id: state.selectedVenue.id });
       if (error) throw error;
+      // 삭제로 0이 된 층에 옛 숫자가 남지 않게, 먼저 모든 탭을 "N층"으로 되돌린 뒤 숫자를 채운다.
+      document.querySelectorAll("#venue-floor-filter-bar .grade-pill[data-floor]").forEach(btn => {
+        btn.textContent = `${btn.dataset.floor}층`;
+      });
       (counts || []).forEach(row => {
         if (!row.seat_count) return;
         const btn = document.querySelector(`#venue-floor-filter-bar .grade-pill[data-floor="${row.floor}"]`);
@@ -3543,30 +3548,56 @@ class SeatViewApp {
     }
   }
 
-  // 구장 정보 탭 맨 위 "다가오는 경기"(시안, 2026-12-13). 공연장 정보 탭의 공연 일정과 짝.
-  // 아직 경기 일정 표가 없어서 로컬(localhost)에서만 샘플 20경기로 그려 보고,
-  // 운영 주소에서는 카드를 숨긴다 — 이 코드가 다른 수정과 같이 배포돼도 사용자에겐 안 보임.
-  // 실제 도입 시: 시즌 일정을 표(구장·일시·원정·홈·비고)에 한 번에 넣고, 오늘 이후 가까운 순으로 STADIUM_GAMES_MAX개.
-  renderStadiumGames(stadium) {
+  // 구장 정보 탭 맨 위 "다가오는 경기"(5-2, 2026-12-14 실제 데이터로 전환). 공연장 정보 탭의 공연 일정과 짝.
+  // baseball_games 표에서 이 구장의 오늘 이후 경기(취소 제외)를 가까운 순으로 STADIUM_GAMES_MAX개.
+  // 표기는 등록 화면과 같게 홈팀 먼저. 축구장은 경기 표가 없어서 카드를 숨긴다.
+  async renderStadiumGames(stadium) {
     const card = document.getElementById("smlab-info-games-card");
     const box = document.getElementById("smlab-info-games");
     if (!card || !box) return;
-    const isLocal = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-    if (!isLocal || !stadium) { card.style.display = "none"; return; }
+    if (!stadium || !stadium.db_id || (stadium.category_id && stadium.category_id !== "baseball")) { card.style.display = "none"; return; }
     card.style.display = "";
+    const token = (this._stadiumGamesToken = (this._stadiumGamesToken || 0) + 1);
+    box.innerHTML = `<div class="stadium-game-empty">경기 일정을 불러오는 중…</div>`;
 
     const STADIUM_GAMES_MAX = 6;
-    // 로컬에서 주소 끝에 ?nogames 를 붙여 열면 "일정 없음" 화면을 미리 볼 수 있다.
-    const games = STADIUM_GAMES_PREVIEW_EMPTY ? [] : this.buildSampleStadiumGames(stadium, 20);
     const now = new Date();
-    const upcoming = games.filter(g => g.at > now).slice(0, STADIUM_GAMES_MAX);
+    const pad = n => String(n).padStart(2, "0");
+    const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    let games = [];
+    // 로컬에서 주소 끝에 ?nogames 를 붙여 열면 "일정 없음" 화면을 미리 볼 수 있다.
+    if (!STADIUM_GAMES_PREVIEW_EMPTY) {
+      try {
+        const { data, error } = await supabaseClient
+          .from("baseball_games")
+          .select("id,game_date,game_time,away_team,home_team,note,status")
+          .eq("stadium_id", stadium.db_id)
+          .gte("game_date", todayStr)
+          .neq("status", "canceled")
+          .order("game_date", { ascending: true })
+          .order("game_time", { ascending: true })
+          .limit(STADIUM_GAMES_MAX + 4);
+        if (error) throw error;
+        games = (data || []).map(g => {
+          const [y, m, d] = String(g.game_date).split("-").map(Number);
+          const [hh, mm] = String(g.game_time || "00:00").split(":").map(Number);
+          return { at: new Date(y, m - 1, d, hh || 0, mm || 0), home: g.home_team, away: g.away_team, note: g.note || "" };
+        });
+      } catch (e) {
+        console.warn("[stadium games] load failed", e);
+        if (token === this._stadiumGamesToken) card.style.display = "none";
+        return;
+      }
+    }
+    if (token !== this._stadiumGamesToken) return;
+    // 오늘 경기는 시작 후 3시간까지는 남겨 둔다(경기 중에도 보이게).
+    const upcoming = games.filter(g => g.at.getTime() + 3 * 3600000 > now.getTime()).slice(0, STADIUM_GAMES_MAX);
     if (upcoming.length === 0) {
       // 등록된 경기가 없으면(비시즌) 안내 한 줄만 — 더보기 버튼도 만들지 않는다.
       box.innerHTML = `<div class="stadium-game-empty">⚾ 아직 시즌 개막 전이에요.<br>경기 일정이 발표되면 여기에서 알려드릴게요.</div>`;
       return;
     }
     const days = ["일", "월", "화", "수", "목", "금", "토"];
-    const pad = n => String(n).padStart(2, "0");
     const homeSet = new Set(this.stadiumHomeTeams(stadium));
     // 팀 구분용 작은 색 점(로고는 쓰지 않음). 어두운 배경에서도 보이게 밝은 톤으로.
     const TEAM_DOT = { KIA: "#f0475b", 삼성: "#4b8df0", LG: "#e0457b", 두산: "#8f8ce0", KT: "#cfcfd6", SSG: "#e8505b", 롯데: "#5b8fe0", 한화: "#ff8a3d", NC: "#6f93c9", 키움: "#c2456a" };
@@ -3589,14 +3620,14 @@ class SeatViewApp {
       return `<div class="stadium-game-item${i >= STADIUM_GAMES_FOLDED ? " is-folded" : ""}">
         <div class="stadium-game-when">
           <span class="stadium-game-date${dowCls}">${d.getMonth() + 1}.${pad(d.getDate())} (${days[dow]})</span>
-          <span class="stadium-game-time">${pad(d.getHours())}:${pad(d.getMinutes())}</span>
+          <span class="stadium-game-time">${pad(d.getHours())}:${pad(d.getMinutes())}${g.note ? ` <span class="stadium-game-note-tag">${this.escapeHtml(g.note)}</span>` : ""}</span>
         </div>
-        <div class="stadium-game-match">${team(g.away)}<span class="stadium-game-vs">vs</span>${team(g.home)}</div>
+        <div class="stadium-game-match">${team(g.home)}<span class="stadium-game-vs">vs</span>${team(g.away)}</div>
         <span class="stadium-game-dday${dd === "오늘" || dd === "내일" ? " is-soon" : ""}">${dd}</span>
       </div>`;
     }).join("")}</div>
     ${hiddenCount > 0 ? `<button type="button" class="stadium-game-more" onclick="app.toggleStadiumGames(this)" aria-expanded="false" data-count="${upcoming.length}">일정 더보기 (${upcoming.length}) <i data-lucide="chevron-down"></i></button>` : ""}
-    <p class="stadium-game-note">샘플 일정(로컬 시안) · 일정은 구단 사정·우천으로 바뀔 수 있어요</p>`;
+    <p class="stadium-game-note">KBO 발표 일정 기준 · 구단 사정·우천으로 바뀔 수 있어요</p>`;
     if (window.lucide) lucide.createIcons();
   }
 
@@ -3624,31 +3655,6 @@ class SeatViewApp {
   stadiumHomeTeams(stadium) {
     const raw = String((stadium && stadium.team) || "");
     return raw.split("/").map(s => s.trim().split(/\s+/)[0]).filter(Boolean);
-  }
-
-  // 시안용 샘플 경기: 내일부터 3연전 단위, 월요일 휴식, 평일 18:30 / 토 17:00 / 일 14:00.
-  // 홈 팀이 둘인 구장(잠실)은 시리즈마다 번갈아 홈. 저장하지 않고 화면에만 쓴다.
-  buildSampleStadiumGames(stadium, count) {
-    const KBO = ["KIA", "삼성", "LG", "두산", "KT", "SSG", "롯데", "한화", "NC", "키움"];
-    let homes = this.stadiumHomeTeams(stadium).filter(t => KBO.includes(t));
-    if (homes.length === 0) homes = ["홈팀"];
-    const opponents = KBO.filter(t => !homes.includes(t));
-    const games = [];
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    let series = 0;
-    let inSeries = 0;
-    while (games.length < count) {
-      d.setDate(d.getDate() + 1);
-      const dow = d.getDay();
-      if (dow === 1) { if (inSeries) { series++; inSeries = 0; } continue; }
-      const at = new Date(d);
-      if (dow === 6) at.setHours(17, 0); else if (dow === 0) at.setHours(14, 0); else at.setHours(18, 30);
-      games.push({ at, home: homes[series % homes.length], away: opponents[series % opponents.length] });
-      inSeries++;
-      if (inSeries === 3) { series++; inSeries = 0; }
-    }
-    return games;
   }
 
   // 지도 위 등급 필터 칩: "전체" + 연결된 구역이 실제로 갖고 있는 등급들.
@@ -5268,6 +5274,9 @@ class SeatViewApp {
           }
         }
         stadiumName = stadiumRow ? stadiumRow.name : (state.selectedStadium ? state.selectedStadium.name : "\uACBD\uAE30\uC7A5");
+        // \uBCF8\uC778 \uD6C4\uAE30 \uC218\uC815 \uD3FC\uC758 '\uAD00\uB78C \uACBD\uAE30' \uCE78\uC774 \uC774 \uAD6C\uC7A5 \uACBD\uAE30 \uC77C\uC815\uC744 \uBD88\uB7EC\uC62C \uB54C \uC4F4\uB2E4(\uD504\uB85C\uC57C\uAD6C\uC7A5\uB9CC).
+        state.activeModalStadiumDbId = stadiumRow ? stadiumRow.id : null;
+        state.activeModalStadiumCategory = stadiumRow ? stadiumRow.category_id : null;
         blockName = blockRow ? (blockRow.full_name || blockRow.block_code + "\uAD6C\uC5ED") : (state.selectedBlock ? state.selectedBlock.name : "\uAD6C\uC5ED \uC815\uBCF4 \uC5C6\uC74C");
         // 야구장 좌석 시트 제목: "응원지정석 101구역 1열 2번" 대신 제목은 "101구역 1열 2번"만 크게, 등급·방향은
         // 아래 칩으로 뺀다. full_name 이 "<등급> <구역>" 형식인 야구장 구역에만 적용(축구장은 이름 형식이 달라 제외).
@@ -5287,6 +5296,8 @@ class SeatViewApp {
         }
       } catch (e) {
         console.warn("Failed to resolve real seat info:", e);
+        state.activeModalStadiumDbId = null;  // 이전 좌석의 구장이 남아 엉뚱한 구장 경기가 뜨지 않게
+        state.activeModalStadiumCategory = null;
         stadiumName = state.selectedStadium ? state.selectedStadium.name : "\uACBD\uAE30\uC7A5";
         blockName = state.selectedBlock ? state.selectedBlock.name : "\uAD6C\uC5ED \uC815\uBCF4 \uC5C6\uC74C";
         seatName = "\uC88C\uC11D \uC815\uBCF4 \uC5C6\uC74C";
@@ -5439,6 +5450,8 @@ class SeatViewApp {
                 // 관람한 공연(수집용, 화면 미노출) — 본인 후기 수정 폼에서 되살리는 용도
                 musicalShowId: rev.musical_show_id || null,
                 showNameText: rev.show_name_text || null,
+                // 관람 경기(프로야구장 전용) — 본인 후기 수정 폼에서 되살리는 용도
+                baseballGameId: rev.baseball_game_id || null,
                 // 화면에 보여줄 공연명(3-2): 목록에서 고른 공연이면 그 이름, 직접 입력이면 입력한 글자
                 showName: (rev.musical_show_id && showNames[rev.musical_show_id]) || rev.show_name_text || null,
                 // \uAD00\uB78C\uC77C\uC774 \uC788\uC73C\uBA74 \uADF8\uAC78 \uBCF4\uC5EC\uC8FC\uACE0, \uC5C6\uC73C\uBA74 \uB4F1\uB85D\uC77C(ins_dtm)\uB85C \uB300\uCCB4.
@@ -5649,8 +5662,10 @@ class SeatViewApp {
     this.syncMatchDateEmpty();
     if (state.activeModalCategory === "musical") {
       this.prepareFormShowField(current.venueId, { showId: current.musicalShowId, showText: current.showNameText });
+      this.hideFormGameField();
     } else {
       this.hideFormShowField();
+      this.prepareFormGameField(state.activeModalStadiumDbId, state.activeModalStadiumCategory, { gameId: current.baseballGameId });
     }
 
     const labelEl = document.getElementById("form-seat-info-label");
@@ -5755,7 +5770,7 @@ class SeatViewApp {
       if (platform) {
         extLinkBadgeEl.href = curImg.externalLink;
         extLinkBadgeEl.className = `ext-link-badge ${platform}`;
-        const label = platform === "naver" ? "\uBE14\uB85C\uADF8" : "\uC778\uC2A4\uD0C0\uADF8\uB7A8";
+        const label = platform === "naver" ? "\uBE14\uB85C\uADF8" : platform === "naver-cafe" ? "\uCE74\uD398" : "\uC778\uC2A4\uD0C0\uADF8\uB7A8";
         // A colored text pill alone doesn't read as clickable \u2014 the icon is
         // what actually signals "this leads somewhere else".
         extLinkBadgeEl.innerHTML = `${label} <i data-lucide="external-link" style="width: 9px; height: 9px;"></i>`;
@@ -6294,6 +6309,8 @@ class SeatViewApp {
     if (!archiveContainer) return;
 
     this.applyTicketViewMode();
+    // 이전 목록의 '더 그리기' 관찰은 끊는다(탭 전환·검색·삭제로 다시 그릴 때 옛 목록에 카드가 붙지 않게).
+    if (this._ticketbookObserver) { this._ticketbookObserver.disconnect(); this._ticketbookObserver = null; }
     archiveContainer.innerHTML = "";
 
     const activeCategory = state.ticketbookCategory === "musical" ? "musical" : "baseball";
@@ -6407,7 +6424,28 @@ class SeatViewApp {
       return;
     }
 
-    sortedTickets.forEach(ticket => {
+    // 2026-12-14: 후기를 수백 건 올린 계정은 카드(사진 포함)를 한 번에 다 그리느라 느렸다.
+    // DB 조회는 그대로 한 번에(글자 정보라 가볍고, 위 공연장 이름 검색·전체 건수가 전체 목록 기준이어야 함),
+    // 카드는 처음 TICKETBOOK_PAGE개만 그리고 목록 끝에 닿으면 TICKETBOOK_PAGE개씩 더 그린다.
+    // 사진은 loading="lazy"라 화면 가까이 온 카드의 사진만 내려받는다.
+    const TICKETBOOK_PAGE = 20;
+    let renderedCount = 0;
+    const sentinel = document.createElement("div");
+    sentinel.className = "ticketbook-more-sentinel";
+    sentinel.style.cssText = "grid-column: 1 / -1; height: 1px;";
+    const renderNextPage = () => {
+      const next = sortedTickets.slice(renderedCount, renderedCount + TICKETBOOK_PAGE);
+      next.forEach(renderCard);
+      renderedCount += next.length;
+      if (renderedCount < sortedTickets.length) archiveContainer.appendChild(sentinel);  // 항상 맨 끝에 오게 다시 붙임
+      else {
+        sentinel.remove();
+        if (this._ticketbookObserver) { this._ticketbookObserver.disconnect(); this._ticketbookObserver = null; }
+      }
+      lucide.createIcons();
+    };
+
+    const renderCard = (ticket) => {
       const card = document.createElement("div");
       card.className = "ticket-card";
       card.style.cursor = "pointer";
@@ -6416,7 +6454,7 @@ class SeatViewApp {
 
       card.innerHTML = `
         <div class="ticket-img-header">
-          <img src="${ticket.image}" alt="\uAD00\uC804 \uC2DC\uC57C \uC0AC\uC9C4">
+          <img src="${ticket.image}" alt="\uAD00\uC804 \uC2DC\uC57C \uC0AC\uC9C4" loading="lazy" decoding="async">
           ${ticket.isTicketVerified ? `<span style="position: absolute; top: 8px; left: 8px; background: rgba(5, 150, 105, 0.9); color: #fff; font-size: 0.6rem; font-weight: 700; padding: 2px 7px; border-radius: 20px;">\u2713 \uC778\uC99D\uB428</span>` : ""}
           ${photoCount > 1 ? `<span style="position: absolute; bottom: 8px; right: 8px; background: rgba(0,0,0,0.6); color: #fff; font-size: 0.65rem; font-weight: 700; padding: 2px 8px; border-radius: 20px; display: flex; align-items: center; gap: 3px;"><i data-lucide="images" style="width: 11px; height: 11px;"></i> ${photoCount}</span>` : ""}
         </div>
@@ -6432,9 +6470,25 @@ class SeatViewApp {
       if (ticket.seatId) {
         card.onclick = () => this.openSeatDetail(ticket.seatId, { ownReviewsOnly: true, category: activeCategory });
       }
-      archiveContainer.appendChild(card);
-    });
-    lucide.createIcons();
+      archiveContainer.insertBefore(card, sentinel.parentNode === archiveContainer ? sentinel : null);
+    };
+
+    renderNextPage();
+    if (renderedCount < sortedTickets.length && "IntersectionObserver" in window) {
+      const observer = new IntersectionObserver((entries) => {
+        if (!entries.some(e => e.isIntersecting)) return;
+        // 한 번에 그린 카드가 적어 끝 표시가 계속 화면 안에 있으면 '변화'가 없어 다음 알림이 안 온다 →
+        // 관찰을 껐다 다시 켜서 그 자리에서 다시 확인하게 한다.
+        observer.unobserve(sentinel);
+        renderNextPage();
+        if (renderedCount < sortedTickets.length) observer.observe(sentinel);
+      }, { rootMargin: "600px 0px" });
+      this._ticketbookObserver = observer;  // 끝에 닿기 조금 전에 미리 그려서 스크롤이 끊기지 않게
+      this._ticketbookObserver.observe(sentinel);
+    } else if (renderedCount < sortedTickets.length) {
+      // IntersectionObserver가 없는 아주 오래된 브라우저: 예전처럼 전부 그린다.
+      while (renderedCount < sortedTickets.length) renderNextPage();
+    }
   }
 
   // "맨 위로" 플로팅 버튼 클릭 핸들러 — 실제 스크롤러가 window든
@@ -6974,6 +7028,8 @@ class SeatViewApp {
       if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
       const host = parsed.hostname.replace(/^(www\.|m\.)/i, "").toLowerCase();
       if (host === "blog.naver.com") return "naver";
+      // 2026-12-14: 네이버 카페 글도 허용(cafe.naver.com, 모바일 m.cafe.naver.com은 위에서 m. 제거)
+      if (host === "cafe.naver.com") return "naver-cafe";
       if (host === "instagram.com") return "instagram";
       return null;
     } catch (e) {
@@ -7011,7 +7067,9 @@ class SeatViewApp {
       userId: state.userId,
       userEmail: state.userEmail,
       // 관람한 공연(공연장 전용) — 저장 직전이 아니라 지금 값을 잡아 둔다
-      showField: isMusical ? this.getFormShowValues() : null
+      showField: isMusical ? this.getFormShowValues() : null,
+      // 관람 경기(프로야구장 전용) — undefined면 저장 때 건드리지 않음
+      gameField: isMusical ? undefined : this.getFormGameValue()
     };
 
     // Disable submit button immediately to prevent duplicate submissions
@@ -7122,7 +7180,7 @@ class SeatViewApp {
     if (externalLinkRaw) {
       const normalizedLink = this.normalizeExternalLink(externalLinkRaw);
       if (!this.detectExternalLinkPlatform(normalizedLink)) {
-        await this.showAlertDialog("링크 오류", "네이버 블로그(blog.naver.com) 또는 인스타그램(instagram.com) 링크만 등록할 수 있어요.");
+        await this.showAlertDialog("링크 오류", "네이버 블로그(blog.naver.com), 네이버 카페(cafe.naver.com), 인스타그램(instagram.com) 링크만 등록할 수 있어요.");
         if (submitBtn) {
           submitBtn.disabled = false;
           submitBtn.innerHTML = originalBtnHtml;
@@ -7195,6 +7253,9 @@ class SeatViewApp {
         if (isMusical && formSnapshot.showField) {
           updatePayload.musical_show_id = formSnapshot.showField.musical_show_id;
           updatePayload.show_name_text = formSnapshot.showField.show_name_text;
+        }
+        if (!isMusical && formSnapshot.gameField !== undefined) {
+          updatePayload.baseball_game_id = formSnapshot.gameField;
         }
         if (newTicketPhotoUrl) {
           updatePayload.ticket_photo_url = newTicketPhotoUrl;
@@ -7329,7 +7390,7 @@ class SeatViewApp {
         const isTicketVerified = !!formSnapshot.ticketVerified;
         const insertPayload = isMusical
           ? { musical_seat_id: realSeatId, user_id: formSnapshot.userId, image_urls: finalImagesList, photo_hashes: photoHashesForInsert, is_ticket_verified: isTicketVerified, ticket_photo_url: newTicketPhotoUrl, content: commentVal, is_anonymous: isAnonymous, external_link: externalLinkVal, watched_date: dateVal || null, rating: ratingVal || null, musical_show_id: formSnapshot.showField ? formSnapshot.showField.musical_show_id : null, show_name_text: formSnapshot.showField ? formSnapshot.showField.show_name_text : null }
-          : { baseball_seat_id: realSeatId, user_id: formSnapshot.userId, image_urls: finalImagesList, photo_hashes: photoHashesForInsert, is_ticket_verified: isTicketVerified, ticket_photo_url: newTicketPhotoUrl, content: commentVal, is_anonymous: isAnonymous, external_link: externalLinkVal, watched_date: dateVal || null, rating: ratingVal || null };
+          : { baseball_seat_id: realSeatId, user_id: formSnapshot.userId, image_urls: finalImagesList, photo_hashes: photoHashesForInsert, is_ticket_verified: isTicketVerified, ticket_photo_url: newTicketPhotoUrl, content: commentVal, is_anonymous: isAnonymous, external_link: externalLinkVal, watched_date: dateVal || null, rating: ratingVal || null, ...(typeof formSnapshot.gameField === "number" ? { baseball_game_id: formSnapshot.gameField } : {}) };
 
         const { error } = await supabaseClient
           .from(isMusical ? 'musical_seat_reviews' : 'baseball_seat_reviews')
@@ -7352,7 +7413,8 @@ class SeatViewApp {
         // Same staleness problem hits the venue list's review-count sort —
         // it's only ever computed once at app init, so a fresh registration
         // never bumps this venue up the list until a full page reload.
-        if (isMusical) this.loadVenues().then(() => this.renderVenueList());
+        // 층 탭 숫자(예: 3층 (28))도 바로 갱신 — 예전엔 공연장에 다시 들어와야 바뀌었다(2026-12-14).
+        if (isMusical) { this.loadVenues().then(() => this.renderVenueList()); this.loadVenueFloorPhotoCounts(); }
         else this.loadStadiumPhotoCounts();  // 야구장·축구장 카드 시야 숫자도 바로 갱신(목록으로 돌아가면 새 숫자로 그려짐)
       } catch (error) {
         console.warn("Supabase review insert warning:", error);
@@ -7454,6 +7516,7 @@ class SeatViewApp {
     if (isMusical) {
       state.musicalTickets = (state.musicalTickets || []).filter(t => String(t.id) !== String(id));
       this.loadVenues().then(() => this.renderVenueList());
+      this.loadVenueFloorPhotoCounts();
     } else {
       state.tickets = state.tickets.filter(t => String(t.id) !== String(id));
       localStorage.setItem("seatview_tickets", JSON.stringify(state.tickets));
@@ -7658,6 +7721,7 @@ class SeatViewApp {
     state.formShows = [];
     state.formShowMatches = [];
     state.formShowSelectedId = null;
+    state.formShowDayIds = [];
     state.formShowTouched = false;
     state.formShowsLoadFailed = false;
     this.updateFormShowPeriodHint();
@@ -7732,7 +7796,12 @@ class SeatViewApp {
     const q = this.normalizeShowName(query);
     // 개수는 자르지 않는다 — 목록 칸이 5개 높이까지만 보이고 나머지는 스크롤
     // (style_v6.css .show-suggest-list). 순서는 최근 시작한 공연이 맨 위.
-    if (!q) return shows;
+    if (!q) {
+      // 관람일에 공연이 여러 개라 비워 둔 경우(1-1): 그날 공연들을 맨 위로
+      const dayIds = state.formShowDayIds || [];
+      if (dayIds.length > 1) return shows.filter(s => dayIds.includes(s.id)).concat(shows.filter(s => !dayIds.includes(s.id)));
+      return shows;
+    }
     return shows.filter(s => this.normalizeShowName(s.show_name).includes(q));
   }
 
@@ -7872,11 +7941,15 @@ class SeatViewApp {
     const dateEl = document.getElementById("form-match-date");
     if (!group || group.style.display === "none" || !textEl || !dateEl || !dateEl.value) return;
     const d = dateEl.value;
-    const hit = (state.formShows || []).find(s => s.run_start && s.run_start <= d && (!s.run_end || s.run_end >= d));
+    const hits = (state.formShows || []).filter(s => s.run_start && s.run_start <= d && (!s.run_end || s.run_end >= d));
+    // 1-1(2026-12-14): 같은 날 이 공연장에서 하던 공연이 2개 이상이면 아무거나 채우지 않고 비워 둔다
+    // (틀린 공연명이 저장되는 것 방지). 목록을 열면 그날 공연들이 맨 위에 오게 해서 바로 고를 수 있게 한다.
+    const hit = hits.length === 1 ? hits[0] : null;
+    state.formShowDayIds = hits.length > 1 ? hits.map(s => s.id) : [];
     textEl.value = hit ? hit.show_name : "";
     state.formShowSelectedId = hit ? hit.id : null;
-    // 날짜는 넣었는데 그날 하던 공연이 목록에 없으면, 자동으로 안 채워진 이유를 안내문구로 알려 준다.
-    textEl.placeholder = hit ? FORM_SHOW_PLACEHOLDER : FORM_SHOW_PLACEHOLDER_NO_MATCH;
+    // 자동으로 안 채워진 이유를 안내문구로 알려 준다(그날 공연 없음 / 여러 개).
+    textEl.placeholder = hit ? FORM_SHOW_PLACEHOLDER : (hits.length > 1 ? FORM_SHOW_PLACEHOLDER_MULTI : FORM_SHOW_PLACEHOLDER_NO_MATCH);
     this.updateFormShowPeriodHint();
   }
 
@@ -7897,6 +7970,137 @@ class SeatViewApp {
     const same = (state.formShows || []).filter(s => this.normalizeShowName(s.show_name) === q);
     if (same.length) return { musical_show_id: same[0].id, show_name_text: null };
     return { musical_show_id: null, show_name_text: text };
+  }
+
+  // ── 관람 경기(프로야구장 전용) ─────────────────────────────────────
+  // 2026-12-14 운영자 요청: 제목·▼ 선택칸 없이 관람일 바로 아래에 그날 경기를 자동으로 보여 준다.
+  // 경기 일정(baseball_games)을 다 넣어 두므로 관람일을 고르기 전에는 아무것도 안 보인다.
+  // 그날 이 구장 경기 1개 → 자동 연결, 2개(더블헤더) → 둘 중 하나를 눌러 고름, 0개 → "경기가 없어요".
+  // 표기는 "홈팀(홈) vs 원정팀". 저장: baseball_seat_reviews.baseball_game_id
+  hideFormGameField() {
+    const group = document.getElementById("form-game-group");
+    if (group) group.style.display = "none";
+    const box = document.getElementById("form-game-box");
+    if (box) box.innerHTML = "";
+    state.formGameActive = false;
+    state.formGameStadiumId = null;
+    state.formGamesLoadFailed = false;
+    state.formGamesLoading = false;
+    state.formGameRequestToken = (state.formGameRequestToken || 0) + 1;  // 진행 중이던 요청 결과는 버림
+    state.formGamePrefillId = null;
+    state.formGameList = [];
+    state.formGameSelectedId = null;
+  }
+
+  prepareFormGameField(stadiumDbId, categoryId, prefill = {}) {
+    this.hideFormGameField();
+    if (!stadiumDbId || (categoryId && categoryId !== "baseball") || !supabaseClient) return;
+    state.formGameActive = true;
+    state.formGameStadiumId = stadiumDbId;
+    state.formGamePrefillId = prefill.gameId || null;
+    const dateEl = document.getElementById("form-match-date");
+    if (dateEl && !dateEl.dataset.gameAutoBound) {
+      dateEl.dataset.gameAutoBound = "1";
+      dateEl.addEventListener("change", () => this.loadFormGamesForDate());
+    }
+    this.loadFormGamesForDate();
+  }
+
+  // 경기 한 줄: "⚾ 키움 [홈] vs KIA · KS 1차전"
+  formGameMatchHtml(g, { withTime = false } = {}) {
+    const esc = s => this.escapeHtml(String(s || ""));
+    const time = withTime && g.game_time ? `<span class="form-game-time">${esc(String(g.game_time).slice(0, 5))}</span>` : "";
+    const note = g.note ? `<span class="form-game-note">${esc(g.note)}</span>` : "";
+    return `${time}<span class="form-game-team">${esc(g.home_team)}<span class="form-game-home">홈</span></span><span class="form-game-vs">vs</span><span class="form-game-team">${esc(g.away_team)}</span>${note}`;
+  }
+
+  renderFormGameBox(mode) {
+    const group = document.getElementById("form-game-group");
+    const box = document.getElementById("form-game-box");
+    if (!group || !box) return;
+    if (mode === "none") {
+      group.style.display = "none";
+      box.innerHTML = "";
+      return;
+    }
+    group.style.display = "";
+    const games = state.formGameList || [];
+    if (mode === "loading") {
+      box.innerHTML = `<div class="form-game-msg">경기 정보를 찾는 중…</div>`;
+    } else if (mode === "empty") {
+      box.innerHTML = `<div class="form-game-msg">이 날은 이 구장 경기가 없어요</div>`;
+    } else if (games.length === 1) {
+      box.innerHTML = `<div class="form-game-chip is-auto"><span class="form-game-icon">⚾</span>${this.formGameMatchHtml(games[0])}</div>`;
+    } else {
+      box.innerHTML = `<div class="form-game-msg">이 날은 두 경기가 있었어요. 관람한 경기를 눌러주세요</div>`
+        + games.map(g => `<button type="button" class="form-game-chip${state.formGameSelectedId === g.id ? " is-selected" : ""}" data-game-id="${g.id}" onclick="app.pickFormGame(${g.id})"><span class="form-game-icon">⚾</span>${this.formGameMatchHtml(g, { withTime: true })}</button>`).join("");
+    }
+  }
+
+  pickFormGame(id) {
+    // 이미 고른 경기를 다시 누르면 선택 해제
+    state.formGameSelectedId = state.formGameSelectedId === id ? null : id;
+    this.renderFormGameBox("list");
+  }
+
+  async loadFormGamesForDate() {
+    if (!state.formGameActive || !state.formGameStadiumId) return;
+    const dateEl = document.getElementById("form-match-date");
+    const d = dateEl ? dateEl.value : "";
+    // 늦게 도착한 이전 요청(날짜를 빠르게 바꾼 경우)이 덮어쓰지 않게 마지막 요청만 반영
+    const token = (state.formGameRequestToken || 0) + 1;
+    state.formGameRequestToken = token;
+    state.formGamesLoadFailed = false;
+    state.formGameList = [];
+    state.formGameSelectedId = null;
+    if (!d) {
+      state.formGamesLoading = false;
+      this.renderFormGameBox("none");
+      return;
+    }
+    state.formGamesLoading = true;
+    this.renderFormGameBox("loading");
+    let games = [];
+    try {
+      const { data, error } = await supabaseClient
+        .from("baseball_games")
+        .select("id, game_time, away_team, home_team, note, status")
+        .eq("stadium_id", state.formGameStadiumId)
+        .eq("game_date", d)
+        .order("game_time", { ascending: true });
+      if (error) throw error;
+      games = (data || []).filter(g => g.status !== "canceled");
+    } catch (e) {
+      if (state.formGameRequestToken !== token) return;
+      state.formGamesLoading = false;
+      state.formGamesLoadFailed = true;
+      console.warn("관람 경기 목록 로딩 에러:", e);
+      this.renderFormGameBox("none");  // 못 불러오면 조용히 숨김(저장 때 기존 연결도 건드리지 않음)
+      return;
+    }
+    if (state.formGameRequestToken !== token) return;
+    state.formGamesLoading = false;
+    state.formGameList = games;
+    if (games.length === 0) {
+      this.renderFormGameBox("empty");
+      return;
+    }
+    // 수정 폼: 원래 연결된 경기가 이 날짜에 있으면 그걸로. 아니면 경기 1개일 때만 자동 연결.
+    const prefillHit = state.formGamePrefillId && games.some(g => g.id === state.formGamePrefillId);
+    state.formGameSelectedId = prefillHit ? state.formGamePrefillId : (games.length === 1 ? games[0].id : null);
+    this.renderFormGameBox("list");
+  }
+
+  // 저장할 값. undefined = "이번 저장에서 경기 칸은 건드리지 않음"(야구장 아님·목록 로딩 실패·불러오는 중 —
+  // 수정 저장 때 기존 연결이 지워지지 않게). 관람일이 없거나 경기를 안 골랐으면 null.
+  getFormGameValue() {
+    if (!state.formGameActive) return undefined;
+    if (state.formGamesLoadFailed) return undefined;
+    const dateEl = document.getElementById("form-match-date");
+    if (!dateEl || !dateEl.value) return null;
+    if (state.formGamesLoading) return undefined;
+    const id = Number(state.formGameSelectedId);
+    return Number.isFinite(id) && id > 0 ? id : null;
   }
 
   async addCurrentSeatToTicketbook() {
@@ -7947,6 +8151,7 @@ class SeatViewApp {
       this.resetFormRating(0);
       this.setTicketDateFieldDefaults();
       this.prepareFormShowField(state.activeModalVenueId);
+      this.hideFormGameField();
       this.resetTicketVerifiedState();
 
       state.tempUploadedPhotos = [];
@@ -8017,6 +8222,10 @@ class SeatViewApp {
     this.setTicketDateFieldDefaults();
     // 관람한 공연은 공연장 전용 — 야구장·축구장 등록 폼에서는 숨긴다.
     this.hideFormShowField();
+    // 관람 경기는 프로야구장 전용(축구장은 prepareFormGameField 안에서 숨김)
+    // 실제 DB 좌석은 키가 좌석 번호뿐이라(예: "32215") STADIUMS_DB에서 못 찾는다 → openSeatDetail이 잡아 둔 구장 사용
+    if (stadium) this.prepareFormGameField(stadium.db_id, stadium.category_id);
+    else this.prepareFormGameField(state.activeModalStadiumDbId, state.activeModalStadiumCategory);
     this.resetTicketVerifiedState();
 
     state.tempUploadedPhotos = [];

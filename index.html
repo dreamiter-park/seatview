@@ -99,7 +99,7 @@
        (고정한 파일은 기존 @latest와 바이트 단위로 동일 — 동작 변화 없음. 버전을 올릴 땐 해시도 같이 갱신) -->
   <script src="https://unpkg.com/lucide@1.47.0/dist/umd/lucide.min.js" integrity="sha384-v15JX+vZHMR3T6LQR9N6e6wIKrKOdNTbdj8j+e5irqq3L9gCauJz2vGlUzomWyUp" crossorigin="anonymous"></script>
   <!-- Custom Styling -->
-  <link rel="stylesheet" href="/style_v6.css?v=6.33">
+  <link rel="stylesheet" href="/style_v6.css?v=6.36">
   <link rel="stylesheet" href="/map_style.css?v=2.2">
 </head>
 <body>
@@ -933,6 +933,16 @@
                 <input type="date" id="form-match-date" class="is-empty" onclick="app.openMatchDatePicker(this)" oninput="app.syncMatchDateEmpty()" onchange="app.syncMatchDateEmpty()">
               </div>
 
+              <!-- 2-1b. 관람 경기 (선택, 프로야구장 좌석에서만 보임 — 공연장·축구장은 숨김).
+                   공연명과 달리 관람일을 먼저 골라야 고를 수 있다(경기 일정 baseball_games를 다 넣어 두므로).
+                   그날 이 구장 경기가 1개면 자동 선택, 2개 이상(더블헤더)이면 직접 고르게, 없으면 비워 둠.
+                   app.prepareFormGameField() / loadFormGamesForDate() 참고. -->
+              <!-- 2026-12-14 운영자 요청: 제목·▼ 선택칸 없이, 관람일 바로 아래에 그날 경기를 자동으로 보여 준다
+                   (선택칸처럼 보이면 꼭 골라야 하는 것 같아서). 더블헤더일 때만 두 경기 중 하나를 누르게 한다. -->
+              <div id="form-game-group" class="form-game-group" style="display: none;">
+                <div id="form-game-box" class="form-game-box"></div>
+              </div>
+
               <!-- 2-2. 공연명 (선택, 공연장 좌석에서만 보임 — 야구장·축구장은 숨김).
                    검색 힌트 방식: 입력하면 이 공연장의 공연(musical_shows) 중 이름이
                    맞는 것을 아래에 띄우고, 고르면 공연 번호로, 목록에 없는 이름은
@@ -959,9 +969,9 @@
                 <label for="form-external-link" style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
                   <i data-lucide="link" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
                   블로그/SNS 링크
-                  <button type="button" onclick="app.showFieldTooltip(this, '이 좌석 후기를 올린 네이버 블로그나 인스타그램 게시물 주소를 남겨주세요.\n네이버 블로그(blog.naver.com), 인스타그램(instagram.com) 링크만 등록할 수 있어요.')" aria-label="블로그/SNS 링크 안내" style="display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--text-muted); color: var(--text-muted); background: none; font-size: 0.62rem; font-weight: 800; cursor: pointer; padding: 0; line-height: 1; flex-shrink: 0;">!</button>
+                  <button type="button" onclick="app.showFieldTooltip(this, '이 좌석 후기를 올린 네이버 블로그·카페나 인스타그램 게시물 주소를 남겨주세요.\n네이버 블로그(blog.naver.com), 네이버 카페(cafe.naver.com), 인스타그램(instagram.com) 링크만 등록할 수 있어요.')" aria-label="블로그/SNS 링크 안내" style="display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--text-muted); color: var(--text-muted); background: none; font-size: 0.62rem; font-weight: 800; cursor: pointer; padding: 0; line-height: 1; flex-shrink: 0;">!</button>
                 </label>
-                <input type="text" id="form-external-link" placeholder="네이버 블로그 또는 인스타그램 주소" style="width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-primary); font-size: 0.78rem;">
+                <input type="text" id="form-external-link" placeholder="네이버 블로그/카페 또는 인스타그램 주소" style="width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-primary); font-size: 0.78rem;">
               </div>
 
               <!-- 5. 좌석 인증(티켓) — 선택. 관리자 승인 방식: 여기서 첨부한 사진은 저장 시
@@ -1274,7 +1284,7 @@
   <!-- Supabase JS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0" integrity="sha384-JBR+x8blGwjDRO63aHCGiZMD4VNiTR4ZUGA+N6ZKLf3zNt1fK8IBpcgPaMrxqWBp" crossorigin="anonymous"></script>
   <script src="/stadiums/jamsil.js?v=4.5"></script>
-  <script src="/app_v6.js?v=10.50"></script>
+  <script src="/app_v6.js?v=10.55"></script>
 
   <!-- Kakao AdFit -->
   <script type="text/javascript" src="//t1.kakaocdn.net/kas/static/ba.min.js" async></script>

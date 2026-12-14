@@ -2444,11 +2444,8 @@ h1#venue-detail-name {
   padding: 0;
 }
 
-.seat-item:hover {
-  transform: scale(1.15);
-  border-color: var(--text-secondary);
-  z-index: 10;
-}
+/* 2026-12-14: 사진 없는 좌석은 공연장(.floor-grid-seat)처럼 마우스를 올려도 커지거나 테두리가
+   바뀌지 않는다(손 모양 커서만). 사진 있는 좌석만 아래 .has-camera:hover 로 보라색+확대 강조. */
 
 .seat-item.has-camera {
   background-color: var(--accent-blue) !important;
@@ -2536,6 +2533,9 @@ h1#venue-detail-name {
 }
 #seat-rows-container.seat-scroller {
   display: block;
+  /* 2026-12-14: 이 영역이 스크롤 영역(overflow:auto)이라 맨 윗줄 좌석의 빛 번짐·확대가 위쪽에서
+     잘려 보였다(공연장은 구역 이름 줄이 위에 있어 문제 없음). 위에 여백을 둬서 잘리지 않게 한다. */
+  padding-top: 6px;
   width: 100%;
   min-width: 0;
   max-height: max(62vh, 340px);
@@ -3465,7 +3465,8 @@ h1#venue-detail-name {
   white-space: nowrap;
 }
 
-.ext-link-badge.naver {
+.ext-link-badge.naver,
+.ext-link-badge.naver-cafe {
   background: rgba(3, 199, 90, 0.15);
   color: #03c75a;
 }
@@ -5170,7 +5171,90 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 #form-match-date {
   font-size: 0.78rem;
   cursor: pointer;  /* 칸 전체가 달력 버튼(app.openMatchDatePicker) */
+  /* 2026-12-14: 브라우저 기본 표시(폰에서 V가 칸 오른쪽 끝에 붙음)를 끄고, 어느 기기에서나 같은
+     달력 아이콘을 오른쪽 12px 안쪽에 그린다(공연장·야구장 공통). 칸을 누르면 openMatchDatePicker가 달력을 연다. */
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 42px;
+  text-align: left;
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='%238a8f98' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2'/%3E%3Cline x1='16' y1='2' x2='16' y2='6'/%3E%3Cline x1='8' y1='2' x2='8' y2='6'/%3E%3Cline x1='3' y1='10' x2='21' y2='10'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
 }
+#form-match-date::-webkit-date-and-time-value { text-align: left; }
+/* 기본 달력 아이콘은 안 보이게만 하고 그린 달력 아이콘 자리에 그대로 둬서, 달력 열기(showPicker)를
+   지원하지 않는 브라우저에서도 아이콘을 누르면 달력이 열린다. */
+#form-match-date::-webkit-calendar-picker-indicator {
+  opacity: 0;
+  position: absolute;
+  right: 0;
+  width: 40px;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+
+/* 관람일 바로 아래 '그날 경기'(프로야구장 전용, app.renderFormGameBox). 선택칸이 아니라 자동으로 보여 주는
+   정보라 제목·▼ 없이 칩으로만. 더블헤더일 때만 두 칩을 눌러 고른다. */
+.form-game-group {
+  margin: -8px 0 16px;
+}
+.form-game-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.form-game-msg {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  padding: 0 2px;
+}
+.form-game-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(99, 102, 241, 0.10);
+  border: 1px solid rgba(99, 102, 241, 0.25);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  text-align: left;
+}
+button.form-game-chip {
+  cursor: pointer;
+  background: var(--bg-input);
+  border-color: var(--border-color);
+}
+button.form-game-chip.is-selected {
+  background: rgba(99, 102, 241, 0.16);
+  border-color: var(--accent-blue);
+}
+.form-game-icon { font-size: 0.85rem; line-height: 1; }
+.form-game-time {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  margin-right: 2px;
+}
+.form-game-team { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
+.form-game-home {
+  font-size: 0.6rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(99, 102, 241, 0.22);
+  color: #a5b4fc;
+}
+.form-game-vs { font-size: 0.7rem; color: var(--text-muted); }
+.form-game-note {
+  margin-left: auto;
+  font-size: 0.66rem;
+  color: var(--text-secondary);
+}
+[data-theme="light"] .form-game-home { color: #4f46e5; }
 
 #form-match-date.is-empty,
 #form-match-date.is-empty::-webkit-datetime-edit {
@@ -5764,6 +5848,16 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   opacity: 0.8;
 }
 
+
+/* 포스트시즌 표시(KS 1차전 등) — 5-2 */
+.stadium-game-note-tag {
+  font-size: 0.66rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.16);
+  color: #a5b4fc;
+  white-space: nowrap;
+}
 .stadium-game-note {
   margin: 8px 2px 0;
   font-size: 0.68rem;
