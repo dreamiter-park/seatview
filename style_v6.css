@@ -3481,7 +3481,9 @@ h1#venue-detail-name {
   border-radius: 16px;
   padding: 14px;
   margin-bottom: 20px;
-  height: 128px;
+  /* 2026-12-17: 고정 128px(약 4줄) → 글 길이만큼 늘어나는 가변형. 글이 없으면 작성자 줄만큼만,
+     최대 10.5줄까지 보이고 그 이상(약 5%)만 아래 p 안에서 스크롤(반 줄이 잘려 보여 "더 있음"을 알려 줌). */
+  height: auto;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -3499,8 +3501,8 @@ h1#venue-detail-name {
   line-height: 1.45;
   margin: 0;
   overflow-y: auto;
-  flex: 1;
-  min-height: 0;
+  /* 10.5줄 = 줄 높이(1.5, index.html 의 인라인 line-height) × 10.5 */
+  max-height: calc(1.5em * 10.5);
   padding-right: 4px;
   /* Without this, the \n characters saved in the review's content are
      real but plain CSS whitespace rules collapse them — the line break
@@ -3509,6 +3511,10 @@ h1#venue-detail-name {
   white-space: pre-wrap;
 }
 
+/* 후기 글이 없을 때의 안내 문구("사진으로 시야를 남겨주셨어요") — 후기 글처럼 보이지 않게 연하게 */
+.modal-desc-box p.is-empty {
+  color: var(--text-muted) !important;
+}
 .modal-desc-box p::-webkit-scrollbar {
   width: 4px;
 }
@@ -3529,6 +3535,12 @@ h1#venue-detail-name {
   padding-bottom: calc(16px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--border-color);
   flex-shrink: 0;
+}
+/* 8-22 (2026-12-17): 좁은 화면(320px 등)에서 버튼 글자가 줄바꿈될 때 "등/록하기"처럼 낱말 가운데서
+   끊기지 않고 낱말 단위("시야 사진 / 등록하기")로 넘어가게 한다. */
+.modal-actions .btn {
+  word-break: keep-all;
+  text-align: center;
 }
 
 /* 15. Buttons System */
@@ -5949,23 +5961,31 @@ button.form-game-chip.is-selected {
   color: var(--text-secondary);
 }
 
-/* 좌석 상세 광고 칸(애드센스, 두 번째 좌석부터) — index.html #modal-seat-ad, app_v6.js renderSeatDetailAd() */
+/* 좌석 상세 광고 칸(애드센스, 두 번째 좌석부터) — index.html #modal-seat-ad, app_v6.js renderSeatDetailAd()
+   2026-12-17: 광고 결과가 오기 전(약 1초)에 "광고" 글자·구분선이 먼저 보였다 사라지던 문제 → 기본은 아무것도
+   안 보이는 빈 칸(폭만 차지, 애드센스가 크기를 잴 수 있게)이고, 광고가 실제로 채워졌을 때(filled)만
+   구분선·여백·"광고" 글자를 보여 준다. 로컬 미리보기(.is-preview)는 위치 확인용으로 항상 보인다. */
 .seat-detail-ad {
-  margin-top: 14px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border-color, rgba(255, 255, 255, 0.08));
   min-width: 0;
   overflow: hidden;
 }
 .seat-detail-ad[hidden] { display: none; }
+.seat-detail-ad.is-preview,
+.seat-detail-ad:has(ins.adsbygoogle[data-ad-status="filled"]) {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-color, rgba(255, 255, 255, 0.08));
+}
 .seat-detail-ad-label {
-  display: block;
+  display: none;
   margin-bottom: 6px;
   font-size: 0.64rem;
   color: var(--text-muted);
   letter-spacing: 0.02em;
 }
-/* 광고가 안 채워지면(승인 전·재고 없음) 빈 칸과 "광고" 글자까지 통째로 숨긴다 */
+.seat-detail-ad.is-preview .seat-detail-ad-label,
+.seat-detail-ad:has(ins.adsbygoogle[data-ad-status="filled"]) .seat-detail-ad-label { display: block; }
+/* 광고가 안 채워지면(승인 전·재고 없음) 칸을 통째로 숨긴다 */
 .seat-detail-ad:has(ins.adsbygoogle[data-ad-status="unfilled"]) { display: none; }
 .seat-detail-ad-preview {
   height: 100px;

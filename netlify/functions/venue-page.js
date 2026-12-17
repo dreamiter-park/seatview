@@ -56,7 +56,7 @@ async function fetchVenueReviews(id) {
   for (let offset = 0; ; offset += PAGE) {
     const rows = await supabaseGet(
       `/musical_seat_reviews?is_blocked=eq.false` +
-        `&select=image_urls,content,watched_date,ins_dtm,musical_show_id,show_name_text,` +
+        `&select=image_urls,content,watched_date,ins_dtm,musical_show_id,show_name_text,user_id,` +
         `musical_seats!inner(id,row_num,seat_num,musical_blocks!inner(venue_id,floor,full_name,block_code))` +
         `&musical_seats.musical_blocks.venue_id=eq.${id}` +
         `&order=id.asc&limit=${PAGE}&offset=${offset}`
@@ -70,6 +70,10 @@ async function fetchVenueReviews(id) {
 const photoCountOf = (r) => (Array.isArray(r.image_urls) ? r.image_urls.filter(Boolean).length : 0);
 
 // 검색엔진용 본문에 넣을 최근 후기 개수와 글 길이. 페이지가 너무 커지지 않게(넷리파이 전송량) 제한한다.
+// 공연장 공식 시야(홈페이지 인용) 계정 — 사진 수·층별 요약에는 넣되, "최근 후기"에는 넣지 않는다
+// (글이 "출처 : ○○ 공식 홈페이지" 같은 인용 문구라 관람객 후기가 아님). app_v6.js 와 같은 값.
+const OFFICIAL_SOURCE_USER_ID = "ca42d30f-a372-4cc7-8651-3cb49f473dd7";
+
 const SEO_RECENT_REVIEWS = 12;
 const SEO_MIN_CONTENT_CHARS = 15;
 const SEO_MAX_CONTENT_CHARS = 120;
@@ -238,7 +242,7 @@ exports.handler = async (event) => {
     .join("");
 
   const recent = withPhoto
-    .filter((r) => [...String(r.content || "").trim()].length >= SEO_MIN_CONTENT_CHARS)
+    .filter((r) => r.user_id !== OFFICIAL_SOURCE_USER_ID && [...String(r.content || "").trim()].length >= SEO_MIN_CONTENT_CHARS)
     .sort((a, b) => String(b.ins_dtm || "").localeCompare(String(a.ins_dtm || "")))
     .slice(0, SEO_RECENT_REVIEWS);
   let showNames = new Map();

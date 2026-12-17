@@ -5447,6 +5447,8 @@ class SeatViewApp {
                 direction: dir,
                 rating: typeof rev.rating === "number" ? rev.rating : null,
                 comment: rev.content || "",
+                // 공연장 공식 시야(홈페이지 인용) 여부 — 글이 없을 때 안내 문구를 안 붙이는 데 쓴다.
+                isOfficial: rev.user_id === OFFICIAL_SOURCE_USER_ID,
                 uploader: uploaderName,
                 uploaderBadge: uploaderBadge,
                 // profiles_public only exposes id+nickname (no photo) \u2014 that's
@@ -5608,6 +5610,7 @@ class SeatViewApp {
     const box = document.getElementById("modal-seat-ad");
     if (!box) return;
     box.innerHTML = "";
+    box.classList.remove("is-preview");
     box.hidden = true;
     if (!eligible) return;
     const SEAT_AD_FROM_NTH = 2;
@@ -5615,12 +5618,17 @@ class SeatViewApp {
     try {
       n = (parseInt(sessionStorage.getItem("sv_seat_views_with_photo") || "0", 10) || 0) + 1;
       sessionStorage.setItem("sv_seat_views_with_photo", String(n));
-    } catch (e) { n = SEAT_AD_FROM_NTH; }
+    } catch (e) {
+      // 사생활 보호 모드 등으로 저장소를 못 쓰면 이 페이지 안에서만 센다(첫 좌석은 여전히 광고 없음).
+      this._seatAdViews = (this._seatAdViews || 0) + 1;
+      n = this._seatAdViews;
+    }
     if (n < SEAT_AD_FROM_NTH) return;
 
     box.hidden = false;
     // 로컬(localhost)에서는 애드센스가 광고를 주지 않으므로 자리만 보이게 해서 위치를 확인한다.
     if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+      box.classList.add("is-preview");
       box.innerHTML = `<span class="seat-detail-ad-label">광고</span><div class="seat-detail-ad-preview">광고 자리 (로컬 미리보기 · ${n}번째 좌석)</div>`;
       return;
     }
@@ -5821,9 +5829,14 @@ class SeatViewApp {
       // Full text here (not truncateComment's ellipsis) \u2014 the box itself
       // stays a fixed height either way (.modal-desc-box), so a long
       // comment scrolls inside it instead of being cut off mid-sentence.
+      // 2026-12-17: 글이 없으면 상자에 작성자 줄만 남아 비어 보여서(운영자 지적), 연한 글씨로
+      // 짧은 문구를 넣는다. 부족하다는 느낌이 들지 않게 사진을 올려 준 것 자체를 말하는 문구로 정함.
       const comment = curImg.comment;
-      descEl.textContent = comment || "";
-      descEl.style.display = comment ? "block" : "none";
+      const hasComment = !!(comment && String(comment).trim());
+      descEl.textContent = hasComment ? comment : "사진으로 시야를 남겨주셨어요";
+      descEl.classList.toggle("is-empty", !hasComment);
+      // 공식 시야(공연장 홈페이지 인용)는 "남겨주셨어요"가 어울리지 않아 글이 없으면 예전처럼 줄을 숨긴다.
+      descEl.style.display = (hasComment || !curImg.isOfficial) ? "block" : "none";
     }
 
     const defaultAvatar = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='12' fill='%23c4c9d3'/><path d='M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z' fill='%23ffffff'/></svg>";
