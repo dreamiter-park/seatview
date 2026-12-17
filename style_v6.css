@@ -5599,6 +5599,17 @@ button.form-game-chip.is-selected {
   pointer-events: none;
   cursor: default;
 }
+/* 사진형 배치도(고척 등, 밝은 바탕): 위의 진회색 반투명은 원래 구역 색이 비쳐 얼룩덜룩해 보여서
+   (2026-12-14 운영자 지적) 배경과 비슷한 연회색으로 완전히 덮는다 — 수원처럼 선택한 등급만 색이 남게.
+   테두리도 같은 색으로 덮어 그림의 구역 테두리 색이 삐져나오지 않게 한다. */
+.smlab-stage:not(.smlab-art) svg .smlab-zone.smlab-dim,
+.smlab-stage:not(.smlab-art) svg .smlab-zone.smlab-dim > * {
+  fill: #cfd3da;
+  fill-opacity: 1;
+  stroke: #cfd3da;
+  stroke-opacity: 1;
+  stroke-width: 2.5px;
+}
 /* 완성형 그림 구장의 연결 안 된 그림 구역(잔디석·캠핑존·불펜 등)도 필터 중엔 같은 회색으로.
    그림 자체를 칠하므로 글자까지 회색으로 묻혀, 눌러 죽인 번호 구역과 같은 모습이 된다. */
 .smlab-stage svg .smlab-art-dim,
@@ -5936,4 +5947,33 @@ button.form-game-chip.is-selected {
   font-size: 0.78rem;
   line-height: 1.55;
   color: var(--text-secondary);
+}
+
+/* 좌석 상세 광고 칸(애드센스, 두 번째 좌석부터) — index.html #modal-seat-ad, app_v6.js renderSeatDetailAd() */
+.seat-detail-ad {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-color, rgba(255, 255, 255, 0.08));
+  min-width: 0;
+  overflow: hidden;
+}
+.seat-detail-ad[hidden] { display: none; }
+.seat-detail-ad-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 0.64rem;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+}
+/* 광고가 안 채워지면(승인 전·재고 없음) 빈 칸과 "광고" 글자까지 통째로 숨긴다 */
+.seat-detail-ad:has(ins.adsbygoogle[data-ad-status="unfilled"]) { display: none; }
+.seat-detail-ad-preview {
+  height: 100px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed rgba(148, 163, 184, 0.5);
+  border-radius: 10px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
 }

@@ -48,22 +48,45 @@ async function supabaseGet(path) {
 // 제목·설명에 넣을 "등록된 시야 사진 장수". 후기 건수가 아니라 사진 장수(후기 하나에
 // 여러 장일 수 있음)를 센다. PostgREST 기본 1000행 제한 때문에 끝까지 나눠서 읽는다.
 // 실패해도 페이지 자체는 만들어야 하므로 호출하는 쪽에서 try/catch로 감싼다.
-async function countVenuePhotos(id) {
+// 2026-12-17: 사진 장수만 세던 조회를 넓혀, 같은 한 번의 조회로 검색엔진용 본문(층별 요약·최근 후기)에
+// 쓸 좌석 위치·후기 글·관람일·공연도 함께 받는다(DB 조회 횟수는 그대로).
+async function fetchVenueReviews(id) {
   const PAGE = 1000;
-  let total = 0;
+  const all = [];
   for (let offset = 0; ; offset += PAGE) {
     const rows = await supabaseGet(
       `/musical_seat_reviews?is_blocked=eq.false` +
-        `&select=image_urls,musical_seats!inner(musical_blocks!inner(venue_id))` +
+        `&select=image_urls,content,watched_date,ins_dtm,musical_show_id,show_name_text,` +
+        `musical_seats!inner(id,row_num,seat_num,musical_blocks!inner(venue_id,floor,full_name,block_code))` +
         `&musical_seats.musical_blocks.venue_id=eq.${id}` +
         `&order=id.asc&limit=${PAGE}&offset=${offset}`
     );
-    rows.forEach((r) => {
-      if (Array.isArray(r.image_urls)) total += r.image_urls.filter(Boolean).length;
-    });
+    all.push(...rows);
     if (rows.length < PAGE) break;
   }
-  return total;
+  return all;
+}
+
+const photoCountOf = (r) => (Array.isArray(r.image_urls) ? r.image_urls.filter(Boolean).length : 0);
+
+// 검색엔진용 본문에 넣을 최근 후기 개수와 글 길이. 페이지가 너무 커지지 않게(넷리파이 전송량) 제한한다.
+const SEO_RECENT_REVIEWS = 12;
+const SEO_MIN_CONTENT_CHARS = 15;
+const SEO_MAX_CONTENT_CHARS = 120;
+
+function seatPlaceLabel(seat) {
+  const b = (seat && seat.musical_blocks) || {};
+  const block = b.full_name || (b.block_code ? `${b.block_code}구역` : "");
+  const row = seat && seat.row_num != null && seat.row_num !== "" ? `${seat.row_num}열` : "";
+  const num = seat && seat.seat_num != null ? `${seat.seat_num}번` : "";
+  // 구역 이름에 이미 "1층"이 들어 있으면(예: "1층 B구역") 층을 한 번 더 붙이지 않는다.
+  const floor = b.floor != null && !String(block).includes(`${b.floor}층`) ? `${b.floor}층` : "";
+  return [floor, block, row, num].filter(Boolean).join(" ");
+}
+
+function clipText(str, max) {
+  const chars = [...String(str || "").replace(/\s+/g, " ").trim()];
+  return chars.length > max ? `${chars.slice(0, max).join("")}…` : chars.join("");
 }
 
 // 사진이 이 장수 이상일 때만 제목·설명에 숫자를 넣는다("3장"처럼 너무 적으면 오히려 약해 보임).
@@ -105,21 +128,22 @@ exports.handler = async (event) => {
 
   const origin = resolveOrigin(event);
 
-  let venue, blocks, photoCount = 0;
+  let venue, blocks, photoCount = 0, reviews = [];
   try {
     // Independent of each other (blocks is filtered by the URL's id, not
     // by anything the venue query returns) — no reason to wait for one
     // before starting the other.
-    const [venues, blockRows, photos] = await Promise.all([
+    const [venues, blockRows, reviewRows] = await Promise.all([
       supabaseGet(`/venues?id=eq.${id}&select=id,name,address,food_info,parking_info,is_visible,bg_image_url&limit=1`),
       supabaseGet(`/musical_blocks?venue_id=eq.${id}&is_visible=eq.true&select=floor,full_name,block_code&order=floor.asc`),
-      // 사진 수 집계가 실패해도 페이지는 기존 문구로 그대로 내보낸다.
-      countVenuePhotos(id).catch((e) => {
-        console.error("venue-page function: photo count failed", e);
-        return 0;
+      // 후기 조회가 실패해도 페이지는 기존 문구로 그대로 내보낸다(사진 수 0·후기 본문 없음).
+      fetchVenueReviews(id).catch((e) => {
+        console.error("venue-page function: review fetch failed", e);
+        return [];
       }),
     ]);
-    photoCount = photos;
+    reviews = reviewRows;
+    photoCount = reviews.reduce((sum, r) => sum + photoCountOf(r), 0);
     venue = venues[0];
     // 노출을 꺼둔 공연장은 주소를 직접 입력해도 페이지를 만들지 않는다(사이트맵과 동일 기준).
     if (!venue || venue.is_visible === false) return notFoundPage(event);
@@ -183,6 +207,60 @@ exports.handler = async (event) => {
     })
     .join("");
 
+  // ── 검색엔진용 본문 보강(2026-12-17) ─────────────────────────────────────
+  // 공연장 페이지에 글이 거의 없어(배치도·사진 위주) 검색엔진이 내용을 판단하기 어렵던 문제 대응.
+  // 실제 관람객 후기 글을 넣어 "충무아트센터 2층 시야" 같은 검색어에 걸릴 고유한 글을 만든다.
+  // 숨김(is_blocked) 후기는 조회 단계에서 빠지고, 작성자 닉네임은 넣지 않는다. 문구를 지어내지 않고
+  // DB 값(장수·좌석 위치·후기 글)만 쓴다. 화면 모양은 그대로(아래 ssr-seo-content 안, 앱이 뜨면 사라짐).
+  const withPhoto = reviews.filter((r) => photoCountOf(r) > 0);
+  const floorStats = new Map();
+  withPhoto.forEach((r) => {
+    const f = r.musical_seats && r.musical_seats.musical_blocks ? r.musical_seats.musical_blocks.floor : null;
+    if (f == null) return;
+    const s = floorStats.get(f) || { photos: 0, seats: new Set(), blocks: new Map() };
+    s.photos += photoCountOf(r);
+    s.seats.add(r.musical_seats.id);
+    const bName = r.musical_seats.musical_blocks.full_name || r.musical_seats.musical_blocks.block_code;
+    if (bName) s.blocks.set(bName, (s.blocks.get(bName) || 0) + photoCountOf(r));
+    floorStats.set(f, s);
+  });
+  const floorSummaryHtml = [...floorStats.keys()]
+    .sort((a, b) => a - b)
+    .map((f) => {
+      const s = floorStats.get(f);
+      const topBlocks = [...s.blocks.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([name, n]) => `${escapeHtml(name)} ${n}장`)
+        .join(", ");
+      return `<li>${escapeHtml(venue.name)} ${f}층 시야: 좌석 ${s.seats.size}곳, 시야 사진 ${s.photos}장${topBlocks ? ` (사진이 많은 구역: ${topBlocks})` : ""}</li>`;
+    })
+    .join("");
+
+  const recent = withPhoto
+    .filter((r) => [...String(r.content || "").trim()].length >= SEO_MIN_CONTENT_CHARS)
+    .sort((a, b) => String(b.ins_dtm || "").localeCompare(String(a.ins_dtm || "")))
+    .slice(0, SEO_RECENT_REVIEWS);
+  let showNames = new Map();
+  const showIds = [...new Set(recent.map((r) => r.musical_show_id).filter(Boolean))];
+  if (showIds.length) {
+    try {
+      const shows = await supabaseGet(`/musical_shows?id=in.(${showIds.join(",")})&select=id,show_name`);
+      showNames = new Map(shows.map((s) => [s.id, s.show_name]));
+    } catch (e) {
+      console.error("venue-page function: show name fetch failed", e);
+    }
+  }
+  const recentHtml = recent
+    .map((r) => {
+      const place = seatPlaceLabel(r.musical_seats);
+      const date = String(r.watched_date || r.ins_dtm || "").slice(0, 10);
+      const show = showNames.get(r.musical_show_id) || r.show_name_text || "";
+      const meta = [date ? `${date} 관람` : "", show].filter(Boolean).map(escapeHtml).join(" · ");
+      return `<li><a href="/seat/${r.musical_seats.id}">${escapeHtml(venue.name)} ${escapeHtml(place)} 시야</a>${meta ? ` <small>(${meta})</small>` : ""}<br>${escapeHtml(clipText(r.content, SEO_MAX_CONTENT_CHARS))}</li>`;
+    })
+    .join("");
+
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "PerformingArtsTheater",
@@ -228,6 +306,8 @@ exports.handler = async (event) => {
   <div style="max-width:640px;margin:0 auto;padding:0 16px 20px;font-family:sans-serif;line-height:1.6;">
     <h1>${escapeHtml(venue.name)} 좌석 시야 후기</h1>
     <p>${escapeHtml(venue.address || "")}</p>
+    ${floorSummaryHtml ? `<h2>층별 시야 사진</h2><ul>${floorSummaryHtml}</ul>` : ""}
+    ${recentHtml ? `<h2>최근 등록된 ${escapeHtml(venue.name)} 시야 후기</h2><ul>${recentHtml}</ul>` : ""}
     <h2>구역 정보</h2>
     <ul>${floorListHtml}</ul>
     ${venue.food_info ? `<h2>맛집 정보</h2><p>${escapeHtml(venue.food_info)}</p>` : ""}

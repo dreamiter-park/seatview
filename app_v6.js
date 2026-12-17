@@ -111,6 +111,10 @@ const STADIUM_GAMES_PREVIEW_EMPTY = new URLSearchParams(window.location.search).
 const STADIUM_SEARCH_ALIASES = {
   sangam: ["상암", "상암동", "상암월드컵경기장", "상암경기장"],
 };
+// 좌석 주소(/stadium/<구장>/<구역>/<좌석번호>)를 만들고 여는 구장: 지금 운영 중인 고척·수원만(2026-12-17 운영자 요청 —
+// 닫혀 있는 구장(상암 등)은 좌석 주소를 만들지 않는다). 구장을 새로 열 때 여기에 추가.
+const SEAT_URL_STADIUMS = ["gocheok", "suwon"];
+
 const STADIUM_MAP_LAB = {
   gocheok: {
     // svg: 서비스에서 쓰는 가벼운 SVG(배경 그림을 별도 파일로 뺀 것).
@@ -649,8 +653,9 @@ class SeatViewApp {
     // LAB 야구장 새 배치도 주소: /stadium/<구장> 또는 /stadium/<구장>/<구역>. 메인 화면의 "프로야구장" 진입은
     // 정식 오픈 전까지 막아 두지만, 주소를 알고 직접 들어오는 건 운영 중에도 열어 둔다(2026-10-25).
     // 숨김(is_visible=false) 구장은 loadStadiums()가 목록에 싣지 않아 이 주소로도 열리지 않는다.
-    const stadiumMatch = window.location.pathname.match(/^\/stadium\/([A-Za-z0-9_-]+)(?:\/([A-Za-z0-9_-]+))?/);
-    this._deepLinkStadium = stadiumMatch ? { id: stadiumMatch[1], code: stadiumMatch[2] || null } : null;
+    // 2026-12-17: 좌석까지 붙은 주소 /stadium/<구장>/<구역>/<좌석번호> 도 받는다(좌석 창까지 열림).
+    const stadiumMatch = window.location.pathname.match(/^\/stadium\/([A-Za-z0-9_-]+)(?:\/([A-Za-z0-9_-]+))?(?:\/(\d+))?/);
+    this._deepLinkStadium = stadiumMatch ? { id: stadiumMatch[1], code: stadiumMatch[2] || null, seatId: stadiumMatch[3] || null } : null;
 
     // Clock update
     this.updateClock();
@@ -3927,12 +3932,21 @@ class SeatViewApp {
   }
 
   // 주소로 바로 들어온 경우(/stadium/gocheok, /stadium/gocheok/101): 배치도를 열고 구역이 있으면 그 구역까지.
-  async openStadiumDeepLink({ id, code }) {
+  async openStadiumDeepLink({ id, code, seatId }) {
     await this.openStadiumMapLab(id);
     if (!code) return;
     const st = STADIUMS_DB.find(s => s.id === id);
     const block = st && (st.blocks || []).find(b => String(b.block_code).toUpperCase() === String(code).toUpperCase());
-    if (block) await this.openStadiumMapLabBlock(block.id);
+    if (!block) return;
+    await this.openStadiumMapLabBlock(block.id);
+    if (!seatId || !supabaseClient || !SEAT_URL_STADIUMS.includes(id)) return;
+    // 좌석 번호가 정말 이 구역 좌석일 때만 연다(주소를 손으로 고쳐 다른 구역 좌석이 열리는 것 방지).
+    try {
+      const { data: seatRow } = await supabaseClient.from("baseball_seats").select("id").eq("id", seatId).eq("block_id", block.db_id || block.id).maybeSingle();
+      if (seatRow) await this.openSeatDetail(Number(seatId), { category: "baseball" });
+    } catch (e) {
+      console.warn("[stadium deep link] seat open failed", e);
+    }
   }
 
   // 구역 좌석 화면 범례의 "실제 시야 (N)" 같은 개수 표시 — 지금은 데이터(사진)가
@@ -5570,6 +5584,66 @@ class SeatViewApp {
     // history (selectVenueFloor) is tracked independently and still works
     // underneath this — the two aren't mutually exclusive.
     this.openModal("modal-seat-detail");
+
+    // 좌석 주소(2026-12-17): 사이트 안에서 좌석을 열어도 주소창이 "#modal-seat-detail" 대신
+    // 그 좌석 주소로 보이게 한다 → 복사·공유하면 같은 좌석이 바로 열린다.
+    //  - 공연장: 검색용으로 이미 있는 /seat/<번호>를 그대로 쓴다(주소 모양·서버 페이지·사이트맵은 그대로).
+    //  - 야구장·축구장: /stadium/<구장>/<구역>/<좌석번호> (서버 페이지·사이트맵 없음 = 검색 노출 변화 없음).
+    // 시야 사진이 없는 좌석은 공연장 /seat/ 주소가 404라서 예전처럼 둔다. 마이페이지(내 후기만 보기)도 제외.
+    // 기록 항목은 openModal이 쌓은 것을 주소만 바꿔 쓰므로, 닫기·뒤로가기는 예전과 똑같이 동작한다.
+    const seatUrl = this.seatShareUrl(dbKeyStr, isMusical, hasPhotos && !state.activeModalOwnReviewsOnly);
+    if (seatUrl && history.state && history.state.modalId === "modal-seat-detail") {
+      history.replaceState(history.state, "", seatUrl);
+    }
+
+    // 좌석 상세 광고(사진 있는 좌석만, 마이페이지 내 후기 보기 제외). 창이 열린 뒤에 넣어야
+    // 광고 칸 폭을 잴 수 있다(숨은 상태에서 넣으면 애드센스가 크기 0으로 실패).
+    this.renderSeatDetailAd(hasPhotos && !state.activeModalOwnReviewsOnly);
+  }
+
+  // 좌석 상세 광고 칸: 방문 한 번(탭 세션)에서 사진 있는 좌석을 SEAT_AD_FROM_NTH번째로 열 때부터 보인다.
+  // 첫 좌석은 광고 없이 보여 줘 처음 온 사람의 이탈을 줄인다(2026-12-17 운영자 결정).
+  // 애드센스는 같은 <ins>에 광고를 두 번 못 넣어서, 열 때마다 칸을 비우고 새 <ins>를 만든다.
+  renderSeatDetailAd(eligible) {
+    const box = document.getElementById("modal-seat-ad");
+    if (!box) return;
+    box.innerHTML = "";
+    box.hidden = true;
+    if (!eligible) return;
+    const SEAT_AD_FROM_NTH = 2;
+    let n = 0;
+    try {
+      n = (parseInt(sessionStorage.getItem("sv_seat_views_with_photo") || "0", 10) || 0) + 1;
+      sessionStorage.setItem("sv_seat_views_with_photo", String(n));
+    } catch (e) { n = SEAT_AD_FROM_NTH; }
+    if (n < SEAT_AD_FROM_NTH) return;
+
+    box.hidden = false;
+    // 로컬(localhost)에서는 애드센스가 광고를 주지 않으므로 자리만 보이게 해서 위치를 확인한다.
+    if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+      box.innerHTML = `<span class="seat-detail-ad-label">광고</span><div class="seat-detail-ad-preview">광고 자리 (로컬 미리보기 · ${n}번째 좌석)</div>`;
+      return;
+    }
+    box.innerHTML = `<span class="seat-detail-ad-label">광고</span><ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-8677610464696005" data-ad-slot="8795527305" data-ad-format="auto" data-full-width-responsive="true"></ins>`;
+    try {
+      (window.adsbygoogle = window.adsbygoogle || []).push({});
+    } catch (e) {
+      console.warn("[seat ad] push failed", e);
+      box.hidden = true;
+    }
+  }
+
+  // 지금 열린 좌석의 공유용 주소. 만들 수 없으면 null(주소창은 예전처럼 #modal-seat-detail).
+  seatShareUrl(dbKeyStr, isMusical, eligible) {
+    if (!eligible || !/^\d+$/.test(dbKeyStr)) return null;
+    if (isMusical) return `/seat/${dbKeyStr}`;
+    const st = state.selectedStadium;
+    // 구역 코드가 영문·숫자일 때만(한글 구역명 "1루 익사이팅석" 등은 주소로 다시 열 수 없어 예전처럼 둔다).
+    if (state.currentView === "stadium-detail" && state.stadiumFromMap && st && STADIUM_MAP_LAB[st.id] && SEAT_URL_STADIUMS.includes(st.id) && state.selectedBlock
+        && /^[A-Za-z0-9_-]+$/.test(String(state.selectedBlock.block_code || ""))) {
+      return `/stadium/${st.id}/${state.selectedBlock.block_code}/${dbKeyStr}`;
+    }
+    return null;
   }
 
   // Both 3-day windows share the same rule, so this checks whichever
