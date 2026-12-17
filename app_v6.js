@@ -5163,7 +5163,19 @@ class SeatViewApp {
     const dbKeyStr = String(dbKey);
     if (!options.ownReviewsOnly) {
       const gaVenue = isMusical ? state.selectedVenue : null;
+      // seat_index(2026-12-17): 이 방문(브라우저 탭)에서 몇 번째로 연 좌석인지. GA에서 "1번째 → 2번째 →
+      // 3번째" 단계별로 몇 명이 남는지(몇 개 보고 나가는지) 보기 위한 값. 개인 식별 정보 아님.
+      // 사진 유무와 상관없이 열 때마다 센다(기존 seat_view 이벤트를 보내는 시점·횟수는 그대로).
+      let seatIndex;
+      try {
+        seatIndex = (parseInt(sessionStorage.getItem("sv_seat_open_count") || "0", 10) || 0) + 1;
+        sessionStorage.setItem("sv_seat_open_count", String(seatIndex));
+      } catch (e) {
+        this._seatOpenCount = (this._seatOpenCount || 0) + 1;
+        seatIndex = this._seatOpenCount;
+      }
       svTrack("seat_view", {
+        seat_index: seatIndex,
         seat_category: state.activeModalCategory,
         venue_id: gaVenue ? String(gaVenue.id) : undefined,
         venue_name: gaVenue ? gaVenue.name : undefined

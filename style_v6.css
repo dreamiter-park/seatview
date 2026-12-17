@@ -5985,6 +5985,19 @@ button.form-game-chip.is-selected {
 }
 .seat-detail-ad.is-preview .seat-detail-ad-label,
 .seat-detail-ad:has(ins.adsbygoogle[data-ad-status="filled"]) .seat-detail-ad-label { display: block; }
+/* 결과를 기다리는 동안(약 1초) 애드센스가 광고 크기(최대 375px)를 미리 잡아 빈 공간이 생기던 문제(운영 QA 2026-12-17):
+   기다리는 광고는 자리를 차지하지 않게 띄워 두고(position:absolute, 투명) 채워졌을 때만 제자리에 보인다.
+   크기 자체는 그대로라 애드센스가 폭·높이를 재는 데는 영향이 없고, 바깥 칸의 overflow:hidden 이라
+   스크롤 공간도 늘리지 않는다. :has() 를 안 써서 옛 iOS 에서도 같은 동작. */
+.seat-detail-ad:not(.is-preview) ins.adsbygoogle:not([data-ad-status="filled"]) {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.seat-detail-ad { position: relative; }
 /* 광고가 안 채워지면(승인 전·재고 없음) 칸을 통째로 숨긴다 */
 .seat-detail-ad:has(ins.adsbygoogle[data-ad-status="unfilled"]) { display: none; }
 .seat-detail-ad-preview {
