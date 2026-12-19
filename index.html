@@ -99,7 +99,7 @@
        (고정한 파일은 기존 @latest와 바이트 단위로 동일 — 동작 변화 없음. 버전을 올릴 땐 해시도 같이 갱신) -->
   <script src="https://unpkg.com/lucide@1.47.0/dist/umd/lucide.min.js" integrity="sha384-v15JX+vZHMR3T6LQR9N6e6wIKrKOdNTbdj8j+e5irqq3L9gCauJz2vGlUzomWyUp" crossorigin="anonymous"></script>
   <!-- Custom Styling -->
-  <link rel="stylesheet" href="/style_v6.css?v=6.42">
+  <link rel="stylesheet" href="/style_v6.css?v=6.55">
   <link rel="stylesheet" href="/map_style.css?v=2.2">
 </head>
 <body>
@@ -416,13 +416,28 @@
                 <!-- Legend + scroll hint are one-time/reference info, not the
                      main content — grouped into one compact row so they don't
                      sit between the stage indicator and the seats it labels. -->
-                <div class="venue-floor-meta-row">
-                  <div class="seat-grid-legend">
-                    <div class="legend-item"><span class="legend-box camera">📷</span> 실제 시야</div>
-                    <div class="legend-item"><span class="legend-box camera-official">📷</span> 공식 시야</div>
-                    <div class="legend-item"><span class="legend-box empty"></span> 사진 없음</div>
+                <!-- 2026-12-17 시안: 좌석 색이 시야 만족도 5단계가 되면서 범례를 두 줄로 나눴다.
+                     1줄: 핵심 정보인 만족도 색 막대(아쉬워요 ↔ 좋아요, 별점처럼 오른쪽이 좋은 쪽) + 기준 설명(ⓘ)
+                     2줄: 보조 정보(평가 전·공식 시야·사진 없음) + 스크롤 안내 -->
+                <div class="venue-floor-meta-row is-rating">
+                  <div class="seat-rating-scale">
+                    <span class="srs-title">시야 만족도</span>
+                    <span class="srs-end">아쉬워요</span>
+                    <span class="srs-bar" aria-hidden="true"><i class="r"></i><i class="o"></i><i class="y"></i><i class="lg"></i><i class="g"></i></span>
+                    <span class="srs-end">좋아요</span>
+                    <details class="srs-info">
+                      <summary aria-label="색 기준 설명">ⓘ</summary>
+                      <p onclick="this.parentElement.open = false">관람객이 남긴 별점의 좌석별 평균이에요. 별점이 없는 예전 후기는 후기 내용으로 점수를 추정했어요.</p>
+                    </details>
                   </div>
-                  <div class="venue-floor-scroll-hint">↔ 좌우로 스크롤</div>
+                  <div class="venue-floor-meta-sub">
+                    <div class="seat-grid-legend">
+                      <div class="legend-item"><span class="legend-box camera-rainbow">📷</span> 실제 시야</div>
+                      <div class="legend-item"><span class="legend-box camera-official">📷</span> 공식 시야</div>
+                      <div class="legend-item"><span class="legend-box empty"></span> 사진 없음</div>
+                    </div>
+                    <div class="venue-floor-scroll-hint">↔ 좌우로 스크롤</div>
+                  </div>
                 </div>
                 <div class="field-direction-indicator">▲ 🎭 무대 (STAGE) 방면 ▲</div>
                 <div class="venue-floor-grid-scroll" id="venue-floor-grid-scroll">
@@ -550,8 +565,19 @@
 
                 <!-- Detailed Seat Grid container -->
                 <div class="seat-grid-container" id="seat-grid-wrapper">
+                  <!-- 2026-12-18 야구장도 공연장과 같은 시야 만족도 색(별점 평균) -->
+                  <div class="seat-rating-scale is-stadium">
+                    <span class="srs-title">시야 만족도</span>
+                    <span class="srs-end">아쉬워요</span>
+                    <span class="srs-bar" aria-hidden="true"><i class="r"></i><i class="o"></i><i class="y"></i><i class="lg"></i><i class="g"></i></span>
+                    <span class="srs-end">좋아요</span>
+                    <details class="srs-info">
+                      <summary aria-label="색 기준 설명">ⓘ</summary>
+                      <p onclick="this.parentElement.open = false">관람객이 남긴 별점의 좌석별 평균이에요.</p>
+                    </details>
+                  </div>
                   <div class="seat-grid-legend">
-                    <div class="legend-item"><span class="legend-box camera">📷</span> 실제 시야<span class="smlab-cnt" id="smlab-cnt-photo"></span></div>
+                    <div class="legend-item"><span class="legend-box camera-rainbow">📷</span> 실제 시야<span class="smlab-cnt" id="smlab-cnt-photo"></span></div>
                     <div class="legend-item"><span class="legend-box camera-official">📷</span> 공식 시야<span class="smlab-cnt" id="smlab-cnt-official"></span></div>
                     <div class="legend-item"><span class="legend-box empty"></span> 사진 없음<span class="smlab-cnt" id="smlab-cnt-nophoto"></span></div>
                     <!-- 시야제한석: 구역에 하나라도 있을 때만 보임(app_v6.js renderSeatingGrid) -->
@@ -733,6 +759,8 @@
             <div>
               <span class="modal-subtitle" id="modal-seat-stadium">잠실 야구장</span>
               <h3 class="modal-title" id="modal-seat-title">101블록 3열 4번</h3>
+              <!-- 공연장 좌석 만족도(8-24): ★ 평균 · 후기 N개 기준. app_v6.js openSeatDetail 에서 채움 -->
+              <div class="seat-score-line" id="modal-seat-score" hidden></div>
               <!-- 야구장 좌석 전용: 등급·방향 칩(app_v6.js openSeatDetail 에서 채움). 공연장·축구장은 항상 숨김. -->
               <div class="seat-head-chips" id="modal-seat-chips" style="display: none;"></div>
               <span class="wheelchair-seat-badge" id="modal-seat-wheelchair-badge" style="display: none;">
@@ -1235,7 +1263,7 @@
   <!-- Supabase JS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0" integrity="sha384-JBR+x8blGwjDRO63aHCGiZMD4VNiTR4ZUGA+N6ZKLf3zNt1fK8IBpcgPaMrxqWBp" crossorigin="anonymous"></script>
   <script src="/stadiums/jamsil.js?v=4.5"></script>
-  <script src="/app_v6.js?v=10.62"></script>
+  <script src="/app_v6.js?v=10.70"></script>
 
   <!-- Kakao AdFit -->
   <script type="text/javascript" src="//t1.kakaocdn.net/kas/static/ba.min.js" async></script>

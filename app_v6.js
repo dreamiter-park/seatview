@@ -2980,10 +2980,13 @@ class SeatViewApp {
       // 구분 표시한다(실제 관람 시야와 안 헷갈리게) — 같은 좌석에 실제
       // 관람객 리뷰도 있으면 seatsWithPhotos(파란색)가 우선한다.
       const seatsWithOfficialPhotos = new Set();
+      // 좌석 색(시야 만족도 5단계, 2026-12-17): 좌석별로 실제 관람 후기(공식 시야 제외, 사진 있는 것)
+      // 점수의 평균. 후기마다 실제 별점(rating)을 먼저 쓰고, 없으면 운영자가 SQL로 넣은 추정 별점(rating_est).
+      const seatScoreSum = {}, seatScoreCnt = {};
       if (seatIds.length > 0) {
         const { data: reviews } = await supabaseClient
           .from('musical_seat_reviews')
-          .select('musical_seat_id, image_urls, user_id')
+          .select('musical_seat_id, image_urls, user_id, rating, rating_est')
           .eq('is_blocked', false)
           .in('musical_seat_id', seatIds);
         if (isStale()) return;
@@ -2993,6 +2996,12 @@ class SeatViewApp {
             seatsWithOfficialPhotos.add(rev.musical_seat_id);
           } else {
             seatsWithPhotos.add(rev.musical_seat_id);
+            const score = typeof rev.rating === "number" ? rev.rating
+              : (typeof rev.rating_est === "number" ? rev.rating_est : null);
+            if (score !== null) {
+              seatScoreSum[rev.musical_seat_id] = (seatScoreSum[rev.musical_seat_id] || 0) + score;
+              seatScoreCnt[rev.musical_seat_id] = (seatScoreCnt[rev.musical_seat_id] || 0) + 1;
+            }
           }
         });
       }
@@ -3055,7 +3064,11 @@ class SeatViewApp {
           seatBtn.className = "floor-grid-seat";
           const hasSeatNum = seat.seat_num !== null && seat.seat_num !== undefined && seat.seat_num !== "";
           seatBtn.textContent = hasSeatNum ? seat.seat_num : "";
-          if (seatsWithPhotos.has(seat.id)) seatBtn.classList.add("has-camera");
+          if (seatsWithPhotos.has(seat.id)) {
+            // (2026-12-18 운영자 결정) 칸 전체를 만족도 색 대각선 그라데이션으로 칠한다. 점수 없으면 무지개 테두리.
+            const avg = seatScoreCnt[seat.id] ? seatScoreSum[seat.id] / seatScoreCnt[seat.id] : null;
+            seatBtn.classList.add("has-camera", this.ratingColorClass(avg) || "rating-none");
+          }
           else if (seatsWithOfficialPhotos.has(seat.id)) seatBtn.classList.add("has-camera-official");
           if (seat.is_disabled_seat) {
             seatBtn.classList.add("is-disabled-seat");
@@ -4736,11 +4749,13 @@ class SeatViewApp {
           // 올린 사진만 있는 좌석은 따로 모아 회색("공식 시야")으로 구분 표시한다.
           // 같은 좌석에 실제 관람객 사진도 있으면 seatsWithPhotos(파란색)가 우선한다.
           const seatsWithOfficialPhotos = new Set();
+          // (2026-12-18) 공연장과 동일하게 좌석 색 = 실제 관람 후기 별점 평균(시야 만족도 5단계). 야구장은 별점이 필수라 추정 별점 없음.
+          const seatScoreSum = {}, seatScoreCnt = {};
           // 좌석 번호가 수백 개면 주소가 너무 길어지므로 300개씩 나눠서 조회한다.
           for (let i = 0; i < seatIds.length; i += 300) {
             const { data: reviews, error: revErr } = await supabaseClient
               .from('baseball_seat_reviews')
-              .select('baseball_seat_id, image_urls, user_id')
+              .select('baseball_seat_id, image_urls, user_id, rating')
               // 공연장과 동일하게 관리자가 숨긴 후기는 불 켜기에서 뺀다
               // (안 빼면 숨긴 후기만 있는 좌석이 파란불인데 눌러보면 사진이 없음).
               .eq('is_blocked', false)
@@ -4754,6 +4769,10 @@ class SeatViewApp {
                   seatsWithOfficialPhotos.add(rev.baseball_seat_id);
                 } else {
                   seatsWithPhotos.add(rev.baseball_seat_id);
+                  if (typeof rev.rating === "number") {
+                    seatScoreSum[rev.baseball_seat_id] = (seatScoreSum[rev.baseball_seat_id] || 0) + rev.rating;
+                    seatScoreCnt[rev.baseball_seat_id] = (seatScoreCnt[rev.baseball_seat_id] || 0) + 1;
+                  }
                 }
               });
             }
@@ -4887,6 +4906,8 @@ class SeatViewApp {
                   if (isOfficialPhotoExists) seatBtn.classList.add("has-camera-official");
                   if (isPhotoExists) {
                     seatBtn.classList.add("has-camera");
+                    const avg = seatScoreCnt[seat.id] ? seatScoreSum[seat.id] / seatScoreCnt[seat.id] : null;
+                    seatBtn.classList.add(this.ratingColorClass(avg) || "rating-none");
 
                     if (!SEAT_VIEWS_DB[dbKey]) {
                       SEAT_VIEWS_DB[dbKey] = {
@@ -5349,6 +5370,9 @@ class SeatViewApp {
 
     document.getElementById("modal-seat-stadium").textContent = stadiumName;
     document.getElementById("modal-seat-title").textContent = blockName ? `${blockName} ${seatName}` : seatName;
+    // 좌석 만족도 줄(8-24): 좌석을 열 때마다 일단 숨기고, 후기를 받은 뒤 공연장 좌석이면 채운다.
+    const scoreLineEl = document.getElementById("modal-seat-score");
+    if (scoreLineEl) { scoreLineEl.hidden = true; scoreLineEl.textContent = ""; }
     document.getElementById("modal-seat-wheelchair-badge").style.display = isWheelchairSeat ? "inline-flex" : "none";
     // 야구장 좌석만: 제목은 "101구역 1열 2번", 그 아래에 [● 등급] [1루] 칩. 공연장·축구장은 칩을 숨기고 위 제목 그대로.
     const seatChipsEl = document.getElementById("modal-seat-chips");
@@ -5438,6 +5462,21 @@ class SeatViewApp {
           .order('ins_dtm', { ascending: false });
 
         if (!error && reviews && reviews.length > 0) {
+          // 좌석 만족도 줄: 실제 관람 후기(공식 시야 제외, 사진 있는 것)마다 실제 별점 우선, 없으면 추정 별점.
+          // 추정 별점은 사람이 준 점수가 아니라 "N명 평가" 대신 "후기 N개 기준"으로 적는다.
+          if (!options.ownReviewsOnly) {
+            const scores = reviews
+              .filter(r => r.user_id !== OFFICIAL_SOURCE_USER_ID && Array.isArray(r.image_urls) && r.image_urls.length)
+              .map(r => typeof r.rating === "number" ? r.rating : (typeof r.rating_est === "number" ? r.rating_est : null))
+              .filter(s => s !== null);
+            const scoreLineEl = document.getElementById("modal-seat-score");
+            if (scoreLineEl && scores.length) {
+              const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
+              scoreLineEl.className = "seat-score-line " + this.seatScoreBarClass(avg);
+              scoreLineEl.innerHTML = `<span class="seat-score-star">★</span> <b>${avg.toFixed(1)}</b> <span class="seat-score-count">· 후기 ${scores.length}개 기준</span>`;
+              scoreLineEl.hidden = false;
+            }
+          }
           const nickMap = await this.fetchNicknames(reviews.filter(r => !r.is_anonymous).map(r => r.user_id));
           // 3-2 공연명 칩: 후기에 연결된 공연 번호 → 공연명 (한 번 받은 건 기억해 둠)
           const showNames = isMusical ? await this.fetchShowNames(reviews.map(r => r.musical_show_id)) : {};
@@ -6629,6 +6668,16 @@ class SeatViewApp {
   // 좌석 색상 5단계 — 실제 경계값은 관리자와 합의한 기준(4.5/3.5/2.5/1.5)
   // 그대로. avg가 유효하지 않으면(평점 있는 리뷰가 하나도 없으면) null을
   // 돌려줘서 호출부가 "사진 없음"과 동일하게 무색 처리하게 한다.
+  // 좌석 칸 아래 만족도 막대 색(8-24). 경계값은 ratingColorClass 와 같다. 점수 없으면 회색.
+  seatScoreBarClass(avg) {
+    if (typeof avg !== "number" || Number.isNaN(avg)) return "sv-bar-none";
+    if (avg >= 4.5) return "sv-bar-5";
+    if (avg >= 3.5) return "sv-bar-4";
+    if (avg >= 2.5) return "sv-bar-3";
+    if (avg >= 1.5) return "sv-bar-2";
+    return "sv-bar-1";
+  }
+
   ratingColorClass(avg) {
     if (typeof avg !== "number" || Number.isNaN(avg)) return null;
     if (avg >= 4.5) return "rating-green";
@@ -7557,8 +7606,13 @@ class SeatViewApp {
     } else {
       // 공연장과 동일하게 등록 직후엔 있던 화면(구역 좌석 그리드)에 그대로 머문다 —
       // 예전엔 여기서 바로 마이페이지로 보냈는데, 공연장은 안 그러길래 통일한다.
-      if (state.selectedBlock) this.renderSeatingGrid(state.selectedBlock.id);
-      this.navigateTo("stadium-detail");
+      // (2026-12-18) 구역 좌석 화면에서 등록한 경우에만 그 화면을 새로 그린다. 새 배치도(/stadium/<구장>)나
+      // 검색 결과 등 다른 화면에서 좌석을 열어 등록했을 때 "stadium-detail"로 보내면, 채워진 적 없는
+      // 예전 구장 화면 틀("구단명/구장이름/위치")이 그대로 보였다 → 있던 화면에 그대로 둔다.
+      if (state.currentView === "stadium-detail") {
+        if (state.selectedBlock) this.renderSeatingGrid(state.selectedBlock.id);
+        this.navigateTo("stadium-detail");
+      }
     }
     this.showToast("🎉", isMusical ? "새로운 시야 정보가 등록되었습니다!" : "새로운 직관 기록과 시야 정보가 등록되었습니다!");
   }

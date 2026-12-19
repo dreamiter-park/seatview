@@ -6010,3 +6010,317 @@ button.form-game-chip.is-selected {
   font-size: 0.75rem;
   color: var(--text-muted);
 }
+
+/* ==========================================================================
+   공연장 좌석 색 = 시야 만족도 5단계 (2026-12-17 로컬 시안)
+   범례를 두 줄로: 1줄은 만족도 색 막대(좋아요 ↔ 아쉬워요), 2줄은 보조 범례 + 스크롤 안내.
+   좌석 색은 기존 .floor-grid-seat.rating-* (초록·연두·노랑·주황·빨강) 그대로 쓴다.
+   ========================================================================== */
+.venue-floor-meta-row.is-rating {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.seat-rating-scale {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+.seat-rating-scale .srs-title {
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-right: 4px;
+}
+.seat-rating-scale .srs-end {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+.seat-rating-scale .srs-bar {
+  display: inline-flex;
+  gap: 2px;
+}
+.seat-rating-scale .srs-bar i {
+  width: 22px;
+  height: 10px;
+  border-radius: 2px;
+}
+.seat-rating-scale .srs-bar i:first-child { border-radius: 5px 2px 2px 5px; }
+.seat-rating-scale .srs-bar i:last-child { border-radius: 2px 5px 5px 2px; }
+.seat-rating-scale .srs-bar .g { background: #22c55e; }
+.seat-rating-scale .srs-bar .lg { background: #a3e635; }
+.seat-rating-scale .srs-bar .y { background: #eab308; }
+.seat-rating-scale .srs-bar .o { background: #f97316; }
+.seat-rating-scale .srs-bar .r { background: #ef4444; }
+.seat-rating-scale .srs-info {
+  margin-left: auto;
+}
+.seat-rating-scale .srs-info summary {
+  list-style: none;
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  line-height: 1;
+  padding: 2px 4px;
+}
+.seat-rating-scale .srs-info summary::-webkit-details-marker { display: none; }
+.seat-rating-scale .srs-info[open] {
+  flex-basis: 100%;
+  margin-left: 0;
+  order: 9;
+}
+.seat-rating-scale .srs-info[open] summary { font-size: 0; text-align: right; }
+.seat-rating-scale .srs-info[open] summary::before { content: "닫기 ✕"; font-size: 0.66rem; }
+.seat-rating-scale .srs-info p {
+  margin: 2px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 0.7rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.venue-floor-meta-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.venue-floor-meta-sub .seat-grid-legend {
+  gap: 10px;
+  font-size: 0.66rem;
+  color: var(--text-muted);
+}
+.venue-floor-meta-sub .legend-item { white-space: nowrap; }
+/* 좁은 화면(320px 등): 만족도 줄이 한 줄에 들어가게 막대를 줄이고, 스크롤 안내는 숨긴다(격자 가장자리 흐림으로 이미 보임) */
+@media (max-width: 360px) {
+  .seat-rating-scale { gap: 5px; }
+  .seat-rating-scale .srs-title { margin-right: 0; }
+  .seat-rating-scale .srs-bar i { width: 14px; }
+  .venue-floor-meta-sub .seat-grid-legend { gap: 8px; }
+  .venue-floor-meta-sub .venue-floor-scroll-hint { display: none; }
+}
+
+/* 8-24 색상 확정안(2026-12-17 운영자 제시 팔레트): 빨강·주황·노랑·연두·초록.
+   노랑·연두는 밝아서 좌석 번호를 어두운 글자로 둔다. 위쪽 .rating-* 정의를 덮어쓴다. */
+.floor-grid-seat.rating-red { background-color: #f0301f !important; color: #ffffff !important; }
+.floor-grid-seat.rating-orange { background-color: #ff961f !important; color: #ffffff !important; }
+.floor-grid-seat.rating-yellow { background-color: #ffe03a !important; color: #3a3000 !important; }
+.floor-grid-seat.rating-lightgreen { background-color: #86d170 !important; color: #10300a !important; }
+.floor-grid-seat.rating-green { background-color: #0aae6a !important; color: #ffffff !important; }
+.seat-rating-scale .srs-bar .r { background: #f0301f; }
+.seat-rating-scale .srs-bar .o { background: #ff961f; }
+.seat-rating-scale .srs-bar .y { background: #ffe03a; }
+.seat-rating-scale .srs-bar .lg { background: #86d170; }
+.seat-rating-scale .srs-bar .g { background: #0aae6a; }
+.legend-box.rating-gradient {
+  background: linear-gradient(to right, #f0301f, #ff961f, #ffe03a, #86d170, #0aae6a);
+}
+
+/* 범례 "실제 시야": 대각선 무지개(빨→초) 테두리 — "색칠된 좌석 = 실제 관람 시야"로 읽히게.
+   점수가 아직 없는 실제 시야 좌석(.rating-none)도 같은 모양으로 그린다. */
+.legend-box.camera-rainbow,
+.floor-grid-seat.has-camera.rating-none {
+  border: 1.5px solid transparent !important;
+  background:
+    linear-gradient(#1e293b, #1e293b) padding-box,
+    linear-gradient(135deg, #f0301f, #ff961f, #ffe03a, #86d170, #0aae6a) border-box !important;
+  color: #ffffff !important;
+}
+.floor-grid-seat.has-camera.rating-none { border-width: 2px !important; }
+
+/* 8-24 보완: ⓘ 설명을 줄 사이에 끼워 넣지 않고(줄이 밀리고 '닫기'가 따로 떠서 어색했음)
+   ⓘ 아래에 말풍선처럼 띄운다. ⓘ를 다시 누르거나 말풍선을 누르면 닫힌다. */
+.seat-rating-scale { position: relative; }
+.seat-rating-scale .srs-info[open] { flex-basis: auto; margin-left: auto; order: 0; }
+.seat-rating-scale .srs-info[open] summary { font-size: 0.85rem; text-align: left; color: var(--accent-blue); }
+.seat-rating-scale .srs-info[open] summary::before { content: none; }
+.seat-rating-scale .srs-info p {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  margin: 0;
+  background: #1f2937;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+/* ==========================================================================
+   8-24 수정안(2026-12-18): 칸 전체 색칠 대신 "칸 아래 만족도 막대".
+   칸 배경은 예전 그대로(파랑 실제 시야 / 회색 공식 시야 / 빈칸 사진 없음), 막대만 추가.
+   막대: 높이 4px, 좌우 4px 여백, 칸 아래에서 3px — 좌석 번호는 살짝 위로 올려 겹치지 않게.
+   ========================================================================== */
+.floor-grid-seat.sv-bar { padding-bottom: 5px; }
+.floor-grid-seat.sv-bar::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 3px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--sv-bar, #cbd5e1);
+  pointer-events: none;
+}
+.sv-bar-5 { --sv-bar: #0aae6a; }
+.sv-bar-4 { --sv-bar: #86d170; }
+.sv-bar-3 { --sv-bar: #ffe03a; }
+.sv-bar-2 { --sv-bar: #ff961f; }
+.sv-bar-1 { --sv-bar: #f0301f; }
+.sv-bar-none { --sv-bar: #cbd5e1; }
+/* 파란 칸 위에서 초록·연두가 묻히지 않게 막대에 얇은 어두운 테두리 */
+.floor-grid-seat.sv-bar::after { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); }
+
+/* 범례: 색 막대를 좌석 막대와 같은 얇은 모양으로 */
+.seat-rating-scale .srs-bar i { height: 4px; }
+.legend-box.sv-legend-bar { position: relative; }
+.legend-box.sv-legend-bar::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 1px;
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(to right, #f0301f, #ff961f, #ffe03a, #86d170, #0aae6a);
+}
+.legend-box.sv-legend-bar.sv-legend-bar-none::after { background: #cbd5e1; }
+
+/* 좌석 상세 제목 아래 만족도 줄: ★ 4.0 · 후기 1개 기준 (별 색 = 막대 색) */
+.seat-score-line {
+  margin-top: 4px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+.seat-score-line .seat-score-star { color: var(--sv-bar, #cbd5e1); }
+.seat-score-line b { color: var(--text-primary); }
+.seat-score-line .seat-score-count { color: var(--text-muted); font-size: 0.74rem; }
+
+/* 8-24 색 배합 확정안(2026-12-18 운영자 의견): 칸은 꽉 채운 파랑 그대로(시야 많아 보이는 느낌 유지),
+   공식 시야도 같은 파랑으로 통일하고 막대만 회색. 막대가 파랑에 묻히지 않게 칸 아래쪽에
+   어두운 띠(트랙)를 깔고 그 위에 막대를 얹는다 — 진행 막대처럼 어떤 색이든 또렷하게 보인다. */
+.floor-grid-seat.has-camera.sv-bar,
+.floor-grid-seat.has-camera-official.sv-bar {
+  background-color: var(--accent-blue) !important;
+  border-color: var(--accent-blue) !important;
+  color: #ffffff !important;
+  background-image: linear-gradient(to top, rgba(6, 10, 22, 0.55) 0, rgba(6, 10, 22, 0.55) 9px, transparent 9px);
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.4);
+}
+.floor-grid-seat.sv-bar::after { left: 3px; right: 3px; bottom: 2.5px; height: 4px; box-shadow: none; }
+.sv-bar-none { --sv-bar: #9ca3af; }
+/* 범례: 공식 시야도 파란 칸 + 회색 막대 */
+.legend-box.camera-official.sv-legend-bar {
+  background-color: rgba(59, 130, 246, 0.2);
+  border-color: var(--accent-blue);
+  color: var(--accent-blue);
+}
+.legend-box.sv-legend-bar.sv-legend-bar-none::after { background: #9ca3af; }
+
+/* 8-24 시안 C(2026-12-18): 시야 있는 칸 = 연한 하늘색(어두운 화면에서 가장 밝은 요소라 "있다"가 한눈에),
+   번호는 진한 남색. 밝은 바탕에 맞춰 막대는 진한 톤으로 바꿔 초록/연두/회색이 서로 구분되게:
+   5 진초록 · 4 올리브 연두 · 3 황금색 · 2 주황 · 1 빨강 · 점수없음(공식) 슬레이트 회색 */
+.floor-grid-seat.has-camera.sv-bar,
+.floor-grid-seat.has-camera-official.sv-bar {
+  background-color: #bfdbfe !important;
+  border-color: #bfdbfe !important;
+  color: #0f2a5c !important;
+  background-image: none;
+  box-shadow: 0 0 6px rgba(147, 197, 253, 0.35);
+}
+.floor-grid-seat.sv-bar::after { left: 3px; right: 3px; bottom: 3px; height: 4px; }
+.sv-bar-5 { --sv-bar: #047857; }
+.sv-bar-4 { --sv-bar: #84b000; }
+.sv-bar-3 { --sv-bar: #e0a800; }
+.sv-bar-2 { --sv-bar: #ea6a0c; }
+.sv-bar-1 { --sv-bar: #dc2626; }
+.sv-bar-none { --sv-bar: #64748b; }
+.seat-rating-scale .srs-bar .g { background: #047857; }
+.seat-rating-scale .srs-bar .lg { background: #84b000; }
+.seat-rating-scale .srs-bar .y { background: #e0a800; }
+.seat-rating-scale .srs-bar .o { background: #ea6a0c; }
+.seat-rating-scale .srs-bar .r { background: #dc2626; }
+.legend-box.camera.sv-legend-bar,
+.legend-box.camera-official.sv-legend-bar {
+  background-color: #bfdbfe;
+  border-color: #bfdbfe;
+  color: #0f2a5c;
+}
+.legend-box.sv-legend-bar::after { background: linear-gradient(to right, #dc2626, #ea6a0c, #e0a800, #84b000, #047857); }
+.legend-box.sv-legend-bar.sv-legend-bar-none::after { background: #64748b; }
+
+/* 8-24 그라데이션안(2026-12-18 운영자 제안): 칸 전체 색칠 + 대각선(135도) 그라데이션.
+   같은 계열 두 색(예: 빨강→다홍, 진초록→초록)으로 단색보다 부드럽고 입체감 있게.
+   위쪽 막대·하늘색 시안 규칙은 더 이상 붙지 않는다(sv-bar 클래스를 안 씀). */
+.floor-grid-seat.rating-green      { background-image: linear-gradient(135deg, #059b5e 0%, #2fd58a 100%) !important; color: #ffffff !important; }
+.floor-grid-seat.rating-lightgreen { background-image: linear-gradient(135deg, #6cc24f 0%, #c4ec7a 100%) !important; color: #173a07 !important; }
+.floor-grid-seat.rating-yellow     { background-image: linear-gradient(135deg, #f5c400 0%, #ffe86b 100%) !important; color: #3a3000 !important; }
+.floor-grid-seat.rating-orange     { background-image: linear-gradient(135deg, #f57c00 0%, #ffb055 100%) !important; color: #ffffff !important; }
+.floor-grid-seat.rating-red        { background-image: linear-gradient(135deg, #e0221a 0%, #ff6a3d 100%) !important; color: #ffffff !important; }
+.floor-grid-seat[class*="rating-"]:hover { background-image: none !important; color: #ffffff !important; }
+.seat-rating-scale .srs-bar i { height: 10px; }
+.seat-rating-scale .srs-bar .g  { background: linear-gradient(135deg, #059b5e, #2fd58a); }
+.seat-rating-scale .srs-bar .lg { background: linear-gradient(135deg, #6cc24f, #c4ec7a); }
+.seat-rating-scale .srs-bar .y  { background: linear-gradient(135deg, #f5c400, #ffe86b); }
+.seat-rating-scale .srs-bar .o  { background: linear-gradient(135deg, #f57c00, #ffb055); }
+.seat-rating-scale .srs-bar .r  { background: linear-gradient(135deg, #e0221a, #ff6a3d); }
+.legend-box.camera-rainbow,
+.floor-grid-seat.has-camera.rating-none {
+  background:
+    linear-gradient(#1e293b, #1e293b) padding-box,
+    linear-gradient(135deg, #e0221a, #f57c00, #f5c400, #6cc24f, #059b5e) border-box !important;
+}
+/* 좌석 상세 ★ 색도 같은 계열로 */
+.seat-score-line.sv-bar-5 { --sv-bar: #2fd58a; }
+.seat-score-line.sv-bar-4 { --sv-bar: #a3e04f; }
+.seat-score-line.sv-bar-3 { --sv-bar: #f5c400; }
+.seat-score-line.sv-bar-2 { --sv-bar: #ff8a2a; }
+.seat-score-line.sv-bar-1 { --sv-bar: #ff4a2a; }
+
+/* 8-24 그라데이션 보강(2026-12-18): 두 색 차이를 키워서 눈에 보이게 하고,
+   빛이 왼쪽 위에서 오는 일반적인 UI 관례에 맞춰 밝은 쪽을 왼쪽 위로 뒤집는다. */
+.floor-grid-seat.rating-green      { background-image: linear-gradient(135deg, #5ef0a8 0%, #039256 100%) !important; }
+.floor-grid-seat.rating-lightgreen { background-image: linear-gradient(135deg, #dcf79a 0%, #5fb83f 100%) !important; }
+.floor-grid-seat.rating-yellow     { background-image: linear-gradient(135deg, #fff3a0 0%, #e6b400 100%) !important; }
+.floor-grid-seat.rating-orange     { background-image: linear-gradient(135deg, #ffc78a 0%, #ec6a00 100%) !important; }
+.floor-grid-seat.rating-red        { background-image: linear-gradient(135deg, #ff8a5c 0%, #d0150f 100%) !important; }
+.seat-rating-scale .srs-bar .g  { background: linear-gradient(135deg, #5ef0a8, #039256); }
+.seat-rating-scale .srs-bar .lg { background: linear-gradient(135deg, #dcf79a, #5fb83f); }
+.seat-rating-scale .srs-bar .y  { background: linear-gradient(135deg, #fff3a0, #e6b400); }
+.seat-rating-scale .srs-bar .o  { background: linear-gradient(135deg, #ffc78a, #ec6a00); }
+.seat-rating-scale .srs-bar .r  { background: linear-gradient(135deg, #ff8a5c, #d0150f); }
+
+/* 8-24 색·글씨 조화(2026-12-18): 초록은 더 진하게. 글씨는 흰색/검정 대신
+   배경이 진하면 흰색, 밝으면 같은 계열의 가장 진한 색으로 맞춘다. */
+.floor-grid-seat.rating-green      { background-image: linear-gradient(135deg, #2fbf7a 0%, #036b3f 100%) !important; color: #ffffff !important; }
+.floor-grid-seat.rating-lightgreen { background-image: linear-gradient(135deg, #d6f58e 0%, #72c04a 100%) !important; color: #1e3d0b !important; }
+.floor-grid-seat.rating-yellow     { background-image: linear-gradient(135deg, #fff2a3 0%, #ebbd12 100%) !important; color: #4a3500 !important; }
+.floor-grid-seat.rating-orange     { background-image: linear-gradient(135deg, #ffc58a 0%, #f07a12 100%) !important; color: #5a2400 !important; }
+.floor-grid-seat.rating-red        { background-image: linear-gradient(135deg, #ff7a5a 0%, #c8140f 100%) !important; color: #ffffff !important; }
+.floor-grid-seat.has-camera-official { color: #f1f5f9 !important; }
+.seat-rating-scale .srs-bar .g  { background: linear-gradient(135deg, #2fbf7a, #036b3f); }
+.seat-rating-scale .srs-bar .lg { background: linear-gradient(135deg, #d6f58e, #72c04a); }
+.seat-rating-scale .srs-bar .y  { background: linear-gradient(135deg, #fff2a3, #ebbd12); }
+.seat-rating-scale .srs-bar .o  { background: linear-gradient(135deg, #ffc58a, #f07a12); }
+.seat-rating-scale .srs-bar .r  { background: linear-gradient(135deg, #ff7a5a, #c8140f); }
+.seat-score-line.sv-bar-5 { --sv-bar: #2fbf7a; }
+
+/* 8-24 야구장 적용(2026-12-18): 야구장 구역 좌석(.seat-item)도 공연장과 같은 만족도 그라데이션 */
+.seat-item.has-camera.rating-green      { background-image: linear-gradient(135deg, #2fbf7a 0%, #036b3f 100%) !important; color: #ffffff !important; border-color: transparent !important; box-shadow: none; }
+.seat-item.has-camera.rating-lightgreen { background-image: linear-gradient(135deg, #d6f58e 0%, #72c04a 100%) !important; color: #1e3d0b !important; border-color: transparent !important; box-shadow: none; }
+.seat-item.has-camera.rating-yellow     { background-image: linear-gradient(135deg, #fff2a3 0%, #ebbd12 100%) !important; color: #4a3500 !important; border-color: transparent !important; box-shadow: none; }
+.seat-item.has-camera.rating-orange     { background-image: linear-gradient(135deg, #ffc58a 0%, #f07a12 100%) !important; color: #5a2400 !important; border-color: transparent !important; box-shadow: none; }
+.seat-item.has-camera.rating-red        { background-image: linear-gradient(135deg, #ff7a5a 0%, #c8140f 100%) !important; color: #ffffff !important; border-color: transparent !important; box-shadow: none; }
+.seat-item.has-camera[class*="rating-"]:hover { background-image: none !important; color: #ffffff !important; }
+.seat-item.has-camera.rating-none {
+  background:
+    linear-gradient(#1e293b, #1e293b) padding-box,
+    linear-gradient(135deg, #e0221a, #f57c00, #f5c400, #6cc24f, #059b5e) border-box !important;
+  border: 1.5px solid transparent !important;
+}
+.seat-rating-scale.is-stadium { margin: 0 0 8px; }
