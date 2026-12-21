@@ -5477,14 +5477,20 @@ class SeatViewApp {
               scoreLineEl.hidden = false;
             }
           }
-          const nickMap = await this.fetchNicknames(reviews.filter(r => !r.is_anonymous).map(r => r.user_id));
+          // 에디터가 옮긴 블로그 후기가 있을 때만 닉네임 표를 받는다(한 번 받으면 기억). 회원 닉네임 조회와 동시에 보내서 기다림을 늘리지 않는다.
+          const needBlogNick = reviews.some(r => r.user_id === EDITOR_USER_ID && r.external_link);
+          const [nickMap, blogNickMap] = await Promise.all([
+            this.fetchNicknames(reviews.filter(r => !r.is_anonymous).map(r => r.user_id)),
+            needBlogNick ? this.loadBlogNicknames() : Promise.resolve(null)
+          ]);
           // 3-2 공연명 칩: 후기에 연결된 공연 번호 → 공연명 (한 번 받은 건 기억해 둠)
           const showNames = isMusical ? await this.fetchShowNames(reviews.map(r => r.musical_show_id)) : {};
           const dbImages = [];
           reviews.forEach(rev => {
             const urls = Array.isArray(rev.image_urls) ? rev.image_urls : [];
             const dir = rev.view_direction || "\uC815\uBA74";
-            const uploaderName = rev.is_anonymous ? "\uC775\uBA85" : (nickMap[rev.user_id] || "@\uC81C\uBCF4\uC790");
+            const moved = this.movedReviewAuthor(rev, blogNickMap);
+            const uploaderName = moved ? moved.name : (rev.is_anonymous ? "\uC775\uBA85" : (nickMap[rev.user_id] || "@\uC81C\uBCF4\uC790"));
             const uploaderBadge = rev.is_anonymous ? "\uC77C\uBC18 \uC81C\uBCF4\uC790" : "\uACE8\uB4DC \uC81C\uBCF4\uC790";
             const uploaderDate = rev.ins_dtm || "2026-08-01";
             urls.forEach(u => {
@@ -5502,6 +5508,8 @@ class SeatViewApp {
                 isOfficial: rev.user_id === OFFICIAL_SOURCE_USER_ID,
                 uploader: uploaderName,
                 uploaderBadge: uploaderBadge,
+                // 블로그 옮김 후기: 화면에 "(옮김)" 표시 + 줄인 닉네임의 원래 이름(길게 눌러/마우스 올려 보기)
+                movedFrom: moved ? moved.full : null,
                 // profiles_public only exposes id+nickname (no photo) \u2014 that's
                 // deliberate, other reviewers' avatars were never meant to
                 // show here. For the viewer's own review, though, we already
@@ -5892,7 +5900,19 @@ class SeatViewApp {
 
     const defaultAvatar = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='12' fill='%23c4c9d3'/><path d='M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z' fill='%23ffffff'/></svg>";
     if (avatarEl) avatarEl.src = curImg.avatar || defaultAvatar;
-    if (uploaderEl) uploaderEl.textContent = curImg.uploader || "@\uC81C\uBCF4\uC790";
+    if (uploaderEl) {
+      // 블로그 옮김 후기: "닉네임(옮김)" — (옮김)은 작고 연한 글씨, 누르면 짧은 안내. 줄인 닉네임은 title로 전체 이름.
+      uploaderEl.classList.toggle("is-moved", !!curImg.movedFrom);
+      if (curImg.movedFrom) {
+        uploaderEl.innerHTML = `<span class="moved-name">${this.escapeHtml(curImg.uploader)}</span><button type="button" class="moved-tag" aria-label="블로그 후기를 옮겨 온 글 안내">(옮김)</button>`;
+        uploaderEl.title = curImg.movedFrom;
+        const tag = uploaderEl.querySelector(".moved-tag");
+        if (tag) tag.onclick = (e) => { e.stopPropagation(); this.showToast("📝", "블로그 후기를 잘보여유 에디터가 옮겨 등록했어요"); };
+      } else {
+        uploaderEl.textContent = curImg.uploader || "@\uC81C\uBCF4\uC790";
+        uploaderEl.removeAttribute("title");
+      }
+    }
     if (badgeEl) badgeEl.textContent = curImg.uploaderBadge || "\uC2E4\uBC84 \uC81C\uBCF4\uC790";
     // \uBCC4\uC810\uC740 \uB4F1\uB85D/\uC218\uC815 \uD3FC\uC5D0\uC11C\uB9CC \uC785\uB825\uBC1B\uB294 \uAC12\uC774\uACE0, \uAC1C\uBCC4 \uB9AC\uBDF0 \uC0C1\uC138(\uC5EC\uAE30)\uC5D0\uB294
     // \uB178\uCD9C\uD558\uC9C0 \uC54A\uB294\uB2E4 \u2014 curImg.rating\uC740 \uADF8\uB300\uB85C \uAC16\uACE0 \uC788\uC9C0\uB9CC \uC774 \uD654\uBA74\uC5D0\uC11C\uB294
@@ -6143,6 +6163,49 @@ class SeatViewApp {
     const map = {};
     data.forEach(p => { map[p.id] = p.nickname; });
     return map;
+  }
+
+  // ── 블로그 옮김 표시(2026-12-19) ─────────────────────────────────────
+  // 잘보여유 에디터가 블로그 후기를 옮겨 등록한 글은 작성자 자리에 "블로거 닉네임(옮김)"으로 보여 준다.
+  // 닉네임은 후기마다 저장하지 않고 blog_nicknames 표(네이버 블로그 아이디 → 닉네임) 한 곳에서 찾는다.
+  // 표에 없는 블로그(닉네임 미확인·표시 원치 않음)는 예전처럼 에디터 닉네임 그대로.
+  async loadBlogNicknames() {
+    if (this._blogNickMap) return this._blogNickMap;
+    if (!this._blogNickPromise) {
+      this._blogNickPromise = (async () => {
+        const map = {};
+        if (supabaseClient) {
+          const { data, error } = await supabaseClient.from('blog_nicknames').select('blog_id, nickname');
+          if (!error && data) data.forEach(r => { if (r.blog_id && r.nickname) map[String(r.blog_id).toLowerCase()] = r.nickname; });
+        }
+        this._blogNickMap = map;
+        return map;
+      })().catch(() => { this._blogNickPromise = null; return {}; });
+    }
+    return this._blogNickPromise;
+  }
+
+  // 네이버 블로그 주소에서 블로그 아이디만 뽑는다(blog.naver.com/<id>/..., m.blog.naver.com/<id>, ?blogId=<id>).
+  naverBlogIdFromLink(link) {
+    if (!link) return null;
+    try {
+      const u = new URL(String(link).trim());
+      if (!/(^|\.)blog\.naver\.com$/i.test(u.hostname)) return null;
+      const id = u.searchParams.get("blogId") || u.pathname.split("/").filter(Boolean)[0];
+      return id && !/\.naver$/i.test(id) ? id.toLowerCase() : null;
+    } catch (e) { return null; }
+  }
+
+  // 에디터가 옮긴 블로그 후기면 { name: 화면용(옮김 포함 12자), full: 원래 닉네임 } — 아니면 null.
+  // 12자 규칙: "(옮김)" 4자를 빼고 닉네임은 8자까지. 넘으면 앞 6자 + ".." (끝 공백 제거).
+  movedReviewAuthor(rev, blogNickMap) {
+    if (!rev || rev.is_anonymous || rev.user_id !== EDITOR_USER_ID || !blogNickMap) return null;
+    const id = this.naverBlogIdFromLink(rev.external_link);
+    const full = id ? blogNickMap[id] : null;
+    if (!full) return null;
+    const chars = Array.from(String(full).trim());
+    const short = chars.length > 8 ? chars.slice(0, 6).join("").trimEnd() + ".." : chars.join("");
+    return { name: short, full: String(full).trim() };
   }
 
   // Re-fetches the actual photos/reviews for whatever lightweight comparison

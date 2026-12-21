@@ -6324,3 +6324,22 @@ button.form-game-chip.is-selected {
   border: 1.5px solid transparent !important;
 }
 .seat-rating-scale.is-stadium { margin: 0 0 8px; }
+
+/* 블로그 옮김 후기(2026-12-19): 작성자 "닉네임(옮김)" — (옮김)은 닉네임보다 작고 연한 글씨, 누르면 안내 토스트 */
+#modal-seat-uploader .moved-tag {
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  cursor: pointer;
+  vertical-align: baseline;
+}
+#modal-seat-uploader .moved-tag:hover { color: var(--text-secondary); }
+/* 자리가 모자라면 닉네임만 말줄임하고 "(옮김)"은 항상 보인다(줄바꿈 없음, 2026-12-21 운영자 결정) */
+#modal-seat-uploader.is-moved { display: flex; align-items: baseline; min-width: 0; }
+#modal-seat-uploader .moved-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#modal-seat-uploader .moved-tag { flex-shrink: 0; white-space: nowrap; }
