@@ -7322,7 +7322,7 @@ class SeatViewApp {
 
     // 관람평도 필수(2026-12-10~): 공백 빼고 5자 이상 300자 이하.
     // 에디터 운영 계정은 별점과 같은 이유로 제외.
-    const commentLen = document.getElementById("form-comment").value.trim().length;
+    const commentLen = this.trimReviewText(document.getElementById("form-comment").value).length;
     if (!isRatingExemptAccount && (commentLen < COMMENT_MIN_LEN || commentLen > COMMENT_MAX_LEN)) {
       await this.showAlertDialog(
         "관람평 입력 필요",
@@ -7382,7 +7382,7 @@ class SeatViewApp {
     const dateVal = dateEl ? dateEl.value : "";
     const resultVal = resultEl ? resultEl.value : "\uC2B9\uB9AC \uD83C\uDF89";
     const scoreVal = scoreEl ? scoreEl.value.trim() : "";
-    const commentVal = document.getElementById("form-comment").value.trim();
+    const commentVal = this.trimReviewText(document.getElementById("form-comment").value);
     const nickToggleEl = document.getElementById("form-show-nickname-toggle");
     const isAnonymous = nickToggleEl ? !nickToggleEl.checked : false;
 
@@ -9346,6 +9346,12 @@ class SeatViewApp {
     const willOpen = body.hasAttribute("hidden");
     if (willOpen) body.removeAttribute("hidden"); else body.setAttribute("hidden", "");
     btn.setAttribute("aria-expanded", String(willOpen));
+  }
+
+  // 후기 글 맨 앞·맨 뒤의 빈칸과 줄바꿈을 없앤다(2026-12-21). 네이버 블로그에서 복사하면 붙는
+  // 보이지 않는 글자(U+200B 등)는 trim()이 못 지워서 빈 줄이 남았다. 글 중간의 줄바꿈은 그대로 둔다.
+  trimReviewText(text) {
+    return String(text || "").replace(/^[\s\u200B-\u200D\u2060\uFEFF]+|[\s\u200B-\u200D\u2060\uFEFF]+$/g, "");
   }
 
   escapeHtml(text) {

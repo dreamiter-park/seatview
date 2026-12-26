@@ -19,6 +19,13 @@
 
 # Sitemap is generated fresh on every request from live venue data instead
 # of a static file that goes stale the moment a new venue is added.
+# 2026-12-26 공지사항 독립 페이지(안내·이벤트만, 당첨자 발표 제외) — netlify/functions/notice-page.js
+[[redirects]]
+  from = "/notice"
+  to = "/.netlify/functions/notice-page"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "/sitemap.xml"
   to = "/.netlify/functions/sitemap"
@@ -124,10 +131,50 @@
 
 # 야구장 새 배치도(LAB) 주소: /stadium/<구장> , /stadium/<구장>/<구역> 은 앱(index.html) 하나로 처리하고
 # 실제 화면은 브라우저 쪽 코드가 주소를 읽어서 연다. (정식 오픈 전까지 진입점은 로컬 전용)
+# 2026-12-26: 예전엔 /stadium/ 뒤에 아무 주소나 넣어도 메인과 똑같은 페이지가 정상(200)으로 떠서
+# 구글에 "같은 내용 페이지 여러 개"로 보였다(애드센스 '가치 없는 콘텐츠' 대응). 앱이 아는 구장만 열고 나머지는 404.
+# ※ 구장 주소를 새로 열 때(app_v6.js STADIUM_MAP_LAB 에 구장 추가) 여기에도 두 줄씩 추가할 것.
 [[redirects]]
-  from = "/stadium/*"
+  from = "/stadium/gocheok"
   to = "/index.html"
   status = 200
+
+[[redirects]]
+  from = "/stadium/gocheok/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/stadium/suwon"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/stadium/suwon/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/stadium/sangam"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/stadium/sangam/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/stadium/*"
+  to = "/404.html"
+  status = 404
+
+# 구장 주소(/stadium/...)는 메인과 같은 HTML이라 구글에서만 제외한다. "googlebot:" 이 붙어 있어
+# 구글만 읽는 표시 — 네이버(Yeti) 수집·노출과는 무관하다. 일반 noindex 로 바꾸지 말 것.
+[[headers]]
+  for = "/stadium/*"
+  [headers.values]
+    X-Robots-Tag = "googlebot: noindex"
 
 # 야구장 배치도 "원본" SVG(배경 그림이 통째로 들어 있는 큰 파일, 로컬 개발·스크립트 입력용)는 서비스에서 쓰지 않으므로
 # 외부에서 내려받지 못하게 막는다. 서비스는 가벼운 *.map.svg + *-bg.jpg 만 쓴다.

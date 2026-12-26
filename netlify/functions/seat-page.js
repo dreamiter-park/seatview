@@ -235,6 +235,16 @@ exports.handler = async (event) => {
 
   const titleTag = escapeHtml(title);
   const descTag = escapeHtml(description);
+  // 2026-12-26 운영자 결정: 후기 글이 100자 이상인 좌석만 구글에 다시 연다(나머지는 계속 구글 전용 noindex).
+  // 글자 수는 앞뒤 공백을 빼고 연속 공백을 한 칸으로 센 값. 한 좌석에 후기가 여러 개면 가장 긴 글 기준.
+  // 사이트맵의 구글용 좌석 제외(sitemap.js)는 그대로 둔다 — 구글은 공연장 페이지 링크로 천천히 찾아간다.
+  const GOOGLE_INDEX_MIN_CHARS = 100;
+  const longestReviewChars = reviews.reduce((max, r) => {
+    const len = Array.from(String(r.content || "").replace(/\s+/g, " ").trim()).length;
+    return len > max ? len : max;
+  }, 0);
+  const googleNoindex = longestReviewChars >= GOOGLE_INDEX_MIN_CHARS ? "" : `<meta name="googlebot" content="noindex">\n`;
+
   let html = indexHtml
     .replace(/<title>[^<]*<\/title>/, () => `<title>${titleTag}</title>`)
     .replace(/<meta name="description" content="[^"]*">/, () => `<meta name="description" content="${descTag}">`)
@@ -253,7 +263,7 @@ exports.handler = async (event) => {
     // 노출에는 영향이 없다 — 네이버가 실제 유입 대부분이라 절대 일반 "robots"로 바꾸지 말 것.
     .replace(
       "</head>",
-      () => `<meta name="googlebot" content="noindex">\n<link rel="canonical" href="${canonicalUrl}">\n<script type="application/ld+json">${safeJsonLd(jsonLd)}</script>\n<script type="application/ld+json">${safeJsonLd(breadcrumbLd)}</script>\n</head>`
+      () => `${googleNoindex}<link rel="canonical" href="${canonicalUrl}">\n<script type="application/ld+json">${safeJsonLd(jsonLd)}</script>\n<script type="application/ld+json">${safeJsonLd(breadcrumbLd)}</script>\n</head>`
     )
     // 홈 화면 문구("이 자리에서 경기/무대가 잘 보일까?")의 <h1>을 같은 모양의 <p>로 바꿔
     // 이 페이지의 <h1>은 좌석 이름 하나만 남긴다(네이버 진단 "H1 2개 이상" 대응).

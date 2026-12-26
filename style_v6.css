@@ -3016,10 +3016,12 @@ h1#venue-detail-name {
   color: var(--text-muted);
   line-height: 1.4;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 10; /* 마이페이지 후기 글: 10줄까지 보이고 넘으면 말줄임 (2026-12-24 운영자 요청, 기존 2줄) */
   -webkit-box-orient: vertical;
   overflow: hidden;
   min-height: 2.8em;
+  /* 좌석 상세와 같게 글쓴이가 넣은 줄바꿈을 그대로 보여 준다 (2026-12-24 운영자 요청) */
+  white-space: pre-wrap;
 }
 
 /* List mode (1열): image loses the square crop in favor of a short banner

@@ -133,6 +133,7 @@ exports.handler = async (event) => {
   const origin = resolveOrigin(event);
 
   let venue, blocks, photoCount = 0, reviews = [];
+  let reviewsLoaded = true; // 후기 조회가 실패했는지(실패면 사진 0장이어도 구글 제외 표시를 달지 않는다)
   try {
     // Independent of each other (blocks is filtered by the URL's id, not
     // by anything the venue query returns) — no reason to wait for one
@@ -143,6 +144,7 @@ exports.handler = async (event) => {
       // 후기 조회가 실패해도 페이지는 기존 문구로 그대로 내보낸다(사진 수 0·후기 본문 없음).
       fetchVenueReviews(id).catch((e) => {
         console.error("venue-page function: review fetch failed", e);
+        reviewsLoaded = false;
         return [];
       }),
     ]);
@@ -328,6 +330,11 @@ exports.handler = async (event) => {
   // literal "$".
   const titleTag = escapeHtml(title);
   const descTag = escapeHtml(description);
+  // 2026-12-26 애드센스 '가치 없는 콘텐츠' 대응: 시야 사진이 한 장도 없는 공연장은 구글에서만 제외한다.
+  // name="googlebot" 은 구글만 읽는 표시라 네이버(Yeti) 수집·노출에는 영향이 없다 — 일반 "robots"로 바꾸지 말 것.
+  // 사진이 한 장이라도 생기면 다음 요청부터 표시가 자동으로 빠진다. 후기 조회가 실패한 경우는 달지 않는다.
+  const googleNoindex = reviewsLoaded && photoCount === 0 ? `<meta name="googlebot" content="noindex">\n` : "";
+
   let html = indexHtml
     .replace(/<title>[^<]*<\/title>/, () => `<title>${titleTag}</title>`)
     .replace(/<meta name="description" content="[^"]*">/, () => `<meta name="description" content="${descTag}">`)
@@ -341,7 +348,7 @@ exports.handler = async (event) => {
     )
     .replace(
       "</head>",
-      () => `<link rel="canonical" href="${canonicalUrl}">\n<script type="application/ld+json">${safeJsonLd(jsonLd)}</script>\n<script type="application/ld+json">${safeJsonLd(breadcrumbLd)}</script>\n</head>`
+      () => `${googleNoindex}<link rel="canonical" href="${canonicalUrl}">\n<script type="application/ld+json">${safeJsonLd(jsonLd)}</script>\n<script type="application/ld+json">${safeJsonLd(breadcrumbLd)}</script>\n</head>`
     )
     // 홈 화면 문구의 <h1>을 같은 모양의 <p>로 바꿔 이 페이지의 <h1>은 공연장 이름 하나만
     // 남긴다(네이버 진단 "H1 2개 이상" 대응). seat-page.js 와 같은 처리.

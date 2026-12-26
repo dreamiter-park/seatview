@@ -70,7 +70,36 @@ exports.handler = async (event) => {
     { loc: `${SITE}/privacy.html`, changefreq: "yearly", priority: "0.3" },
     { loc: `${SITE}/event-terms.html`, changefreq: "monthly", priority: "0.3" },
     { loc: `${SITE}/faq.html`, changefreq: "monthly", priority: "0.5" },
+    { loc: `${SITE}/about.html`, changefreq: "monthly", priority: "0.5" },
+    { loc: `${SITE}/notice`, changefreq: "weekly", priority: "0.4" },
   ];
+
+  // 2026-12-26: 구글에게만, 시야 사진이 한 장도 없는 공연장을 사이트맵에서 뺀다. 그 공연장 페이지는
+  // venue-page.js 에서 구글 전용 noindex 를 달기 때문에 "색인하지 마라"와 "찾아보라"가 같이 가지 않게
+  // 맞춘 것(기준도 같음: 숨김 아닌 후기의 사진 수 0). 사진이 생기면 다음 요청부터 자동으로 다시 들어간다.
+  // 네이버(Yeti) 등 다른 검색엔진 사이트맵은 그대로 — 이 조회는 구글 요청일 때만 한다.
+  // 조회가 실패하면 빼지 않고 기존처럼 전부 넣는다(멀쩡한 공연장이 빠지는 일이 없게).
+  if (isGoogleCrawler && venues.length) {
+    try {
+      const PAGE = 1000;
+      const litVenueIds = new Set();
+      for (let offset = 0; ; offset += PAGE) {
+        const rows = await supabaseGet(
+          `/musical_seat_reviews?is_blocked=eq.false&select=image_urls,musical_seats!inner(musical_blocks!inner(venue_id))` +
+            `&order=id.asc&limit=${PAGE}&offset=${offset}`
+        );
+        rows.forEach((r) => {
+          const hasPhoto = Array.isArray(r.image_urls) && r.image_urls.filter(Boolean).length > 0;
+          const vid = r.musical_seats && r.musical_seats.musical_blocks && r.musical_seats.musical_blocks.venue_id;
+          if (hasPhoto && vid != null) litVenueIds.add(vid);
+        });
+        if (rows.length < PAGE) break;
+      }
+      venues = venues.filter((v) => litVenueIds.has(v.id));
+    } catch (e) {
+      console.error("sitemap function: venue photo check failed (keeping all venues)", e);
+    }
+  }
 
   const venueUrls = venues.map((v) => ({
     loc: `${SITE}/venue/${v.id}`,
