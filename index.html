@@ -99,7 +99,7 @@
        (고정한 파일은 기존 @latest와 바이트 단위로 동일 — 동작 변화 없음. 버전을 올릴 땐 해시도 같이 갱신) -->
   <script src="https://unpkg.com/lucide@1.47.0/dist/umd/lucide.min.js" integrity="sha384-v15JX+vZHMR3T6LQR9N6e6wIKrKOdNTbdj8j+e5irqq3L9gCauJz2vGlUzomWyUp" crossorigin="anonymous"></script>
   <!-- Custom Styling -->
-  <link rel="stylesheet" href="/style_v6.css?v=6.59">
+  <link rel="stylesheet" href="/style_v6.css?v=6.60">
   <link rel="stylesheet" href="/map_style.css?v=2.2">
 </head>
 <body>
@@ -861,7 +861,7 @@
             <button class="btn" id="btn-detail-delete" onclick="app.deleteCurrentModalReview()" style="display: none; background: var(--danger); color: #fff;">
               <i data-lucide="trash-2"></i> 기록 삭제
             </button>
-            <span id="detail-edit-window-expired-note" style="display: none; width: 100%; text-align: center; font-size: 0.76rem; color: var(--text-muted); padding: 4px 0;">등록 후 3일이 지나 수정/삭제할 수 없습니다.<br>문의: j2mi.help@gmail.com</span>
+            <span id="detail-edit-window-expired-note" style="display: none; width: 100%; text-align: center; font-size: 0.76rem; color: var(--text-muted); padding: 4px 0;">등록 후 3일이 지나 삭제할 수 없습니다. 관람일·공연명은 수정할 수 있어요.<br>문의: j2mi.help@gmail.com</span>
           </div>
         </div>
       </div>
@@ -898,7 +898,8 @@
               <!-- 2. 실제 좌석 시야 사진 업로드 — the one actually-required
                    field, called out with a "필수" badge instead of blending
                    in with the optional fields below it. -->
-              <div class="form-group" style="margin-bottom: 16px;">
+              <div id="form-limited-edit-note" style="display: none; margin-bottom: 16px; padding: 10px 12px; border-radius: 10px; background: var(--bg-input); font-size: 0.8rem; color: var(--text-secondary); line-height: 1.5;">등록 후 3일이 지난 기록은 <b>관람일과 공연명</b>만 수정할 수 있어요.</div>
+              <div class="form-group" data-limited-hide style="margin-bottom: 16px;">
                 <label style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
                   <i data-lucide="camera" style="width: 15px; height: 15px; flex-shrink: 0;"></i>
                   실제 좌석 시야 사진 업로드
@@ -926,7 +927,7 @@
                    당장은 꺼둔 상태 — app_v6.js의 renderVenueFloorGrid()/
                    ratingColorClass() 주석 참고. 여기 입력 폼은 그 색상
                    기능과 무관하게 데이터 축적용으로 항상 켜져 있다. -->
-              <div class="form-group" id="form-rating-group" style="margin-bottom: 16px;">
+              <div class="form-group" data-limited-hide id="form-rating-group" style="margin-bottom: 16px;">
                 <label style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
                   <i data-lucide="star" style="width: 15px; height: 15px; flex-shrink: 0;"></i>
                   이 자리에서 시야가 얼마나 좋았나요?
@@ -942,7 +943,7 @@
               </div>
 
               <!-- 3. 관람평 / 좌석 꿀팁 (필수, 공백 제외 5~300자 — app.saveNewTicket 검증) -->
-              <div class="form-group" style="margin-bottom: 0;">
+              <div class="form-group" data-limited-hide style="margin-bottom: 0;">
                 <label for="form-comment" style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; display: flex; justify-content: space-between; align-items: baseline; color: var(--text-primary);">
                   <span style="display: flex; align-items: center; gap: 6px;">
                     <i data-lucide="pen-line" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
@@ -1000,7 +1001,7 @@
               </div>
 
               <!-- 6.5 블로그/SNS 링크 (선택) — 네이버 블로그/인스타그램만 허용 -->
-              <div class="form-group" style="margin-bottom: 16px;">
+              <div class="form-group" data-limited-hide style="margin-bottom: 16px;">
                 <label for="form-external-link" style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
                   <i data-lucide="link" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
                   블로그/SNS 링크
@@ -1012,7 +1013,7 @@
               <!-- 5. 좌석 인증(티켓) — 선택. 관리자 승인 방식: 여기서 첨부한 사진은 저장 시
                    업로드만 되고, 관리자가 확인해서 승인하면 인증됨으로 바뀜(안 하면
                    마이페이지에서 3일 이내에 나중에 해도 됨). -->
-              <div class="form-group" style="margin-bottom: 0;">
+              <div class="form-group" data-limited-hide style="margin-bottom: 0;">
                 <label style="margin-bottom: 8px; font-weight: 700; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
                   <i data-lucide="ticket" style="width: 14px; height: 14px; flex-shrink: 0;"></i>
                   좌석 인증(티켓)
@@ -1040,7 +1041,7 @@
                    길이만 늘리는 느낌이라 숨김. checked 기본값은 그대로 둬서
                    내부 로직(form-show-nickname-toggle 참조하는 저장 코드)은
                    안 건드리고, 항상 닉네임 노출로 저장되게만 함. -->
-              <div class="form-group" style="margin-bottom: 20px; display: none; align-items: center; justify-content: space-between; gap: 12px;">
+              <div class="form-group" data-limited-hide style="margin-bottom: 20px; display: none; align-items: center; justify-content: space-between; gap: 12px;">
                 <label for="form-show-nickname-toggle" style="margin: 0; font-weight: 500; font-size: 0.74rem; cursor: pointer; user-select: none; color: var(--text-secondary);">닉네임 사용</label>
                 <label class="ios-toggle" style="flex-shrink: 0;">
                   <input type="checkbox" id="form-show-nickname-toggle" checked>
@@ -1265,7 +1266,7 @@
   <!-- Supabase JS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0" integrity="sha384-JBR+x8blGwjDRO63aHCGiZMD4VNiTR4ZUGA+N6ZKLf3zNt1fK8IBpcgPaMrxqWBp" crossorigin="anonymous"></script>
   <script src="/stadiums/jamsil.js?v=4.5"></script>
-  <script src="/app_v6.js?v=10.74"></script>
+  <script src="/app_v6.js?v=10.75"></script>
 
   <!-- Kakao AdFit -->
   <script type="text/javascript" src="//t1.kakaocdn.net/kas/static/ba.min.js" async></script>

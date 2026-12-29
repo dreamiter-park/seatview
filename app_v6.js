@@ -36,10 +36,9 @@ if (SUPABASE_URL && !SUPABASE_URL.includes("본인의-프로젝트-고유ID") &&
 // 제외(#18)에서 공통으로 쓴다.
 const OFFICIAL_SOURCE_USER_ID = 'ca42d30f-a372-4cc7-8651-3cb49f473dd7';
 
-// "잘보여유 에디터" 운영 계정. 운영자가 이 계정으로 다른 관람객 대신 시야 사진을 대리
-// 등록하다 보니 같은 좌석에 여러 건을 올려야 할 때가 있어, 이 계정만 "한 좌석당 1인
-// 1건" 중복 검사를 건너뛴다(hasExistingSeatReview). 다른 계정은 그대로 막힌다.
-// DB 쪽 고유 제약도 이 계정만 빼도록 바꿔야 실제로 저장된다(2026-12-02 SQL).
+// "잘보여유 에디터" 운영 계정(블로그 후기 옮김 표시 등에 쓴다).
+// 2026-12-29: 중복 등록 규칙이 "같은 사람 + 같은 좌석 + 같은 관람일만 막기"로 바뀌면서
+// 이 계정의 중복 검사 예외는 없앴다(모든 계정 같은 규칙, DB 고유 제약도 같음).
 const EDITOR_USER_ID = '0326ac0c-fe0b-4be6-9b6e-8dcc9928e9a5';
 
 // 등록 폼 "공연명" 칸 안내문구(기본 / 관람일에 맞는 공연을 못 찾았을 때)
@@ -5635,7 +5634,13 @@ class SeatViewApp {
     const withinWindow = ownMode && this.modalImages.length > 0 && this.isWithinEditWindow(this.modalImages[0].insDtm);
     if (compareBtn) compareBtn.style.display = state.activeModalOwnReviewsOnly ? "none" : "";
     if (reportBtn) reportBtn.style.display = state.activeModalOwnReviewsOnly ? "none" : "";
-    if (editBtn) editBtn.style.display = withinWindow ? "flex" : "none";
+    // 2026-12-29: 3일이 지나도 관람일·공연명(야구는 경기)만은 고칠 수 있다 → 수정 버튼은 늘 보이고 이름만 바뀐다.
+    // 삭제는 예전처럼 3일 이내만.
+    if (editBtn) {
+      editBtn.style.display = ownMode ? "flex" : "none";
+      editBtn.innerHTML = withinWindow ? '<i data-lucide="pencil"></i> 기록 수정' : '<i data-lucide="calendar"></i> 관람일·공연명 수정';
+      if (window.lucide) lucide.createIcons();
+    }
     if (deleteBtn) deleteBtn.style.display = withinWindow ? "flex" : "none";
     if (expiredNoteEl) expiredNoteEl.style.display = (ownMode && !withinWindow) ? "block" : "none";
 
@@ -5735,10 +5740,9 @@ class SeatViewApp {
     const reviewId = current.reviewId;
     if (!reviewId) return;
 
-    if (!this.isWithinEditWindow(current.insDtm)) {
-      await this.showAlertDialog("수정할 수 없어요", "등록 후 3일이 경과한 기록은 직접 수정이 불가능합니다.\n\n수정이 필요하신 경우 고객센터 이메일(j2mi.help@gmail.com)로 요청주시기 바랍니다.");
-      return;
-    }
+    // 등록 3일이 지난 기록은 관람일·공연명(야구는 경기)만 고칠 수 있는 "제한 수정"으로 연다(2026-12-29).
+    // DB에도 같은 규칙의 검사 장치가 있어서 다른 칸은 바뀌지 않는다.
+    const limitedEdit = !this.isWithinEditWindow(current.insDtm);
     // Unlike a fresh registration, an edit can already be verified — start
     // from that actual status (not a blind reset to unverified) so the
     // "좌석 인증(티켓)" field shows "인증됨" as-is when it already is, and so
@@ -5826,9 +5830,10 @@ class SeatViewApp {
     this.renderUploadedPhotosThumbnails();
 
     state.editingReviewId = reviewId;
+    this.setFormLimitedEdit(limitedEdit);
 
     const titleEl = document.getElementById("add-ticket-modal-title");
-    if (titleEl) titleEl.textContent = "시야 사진 수정";
+    if (titleEl) titleEl.textContent = limitedEdit ? "관람일·공연명 수정" : "시야 사진 수정";
 
     const submitBtn = document.querySelector("#add-ticket-form button[type='submit']");
     if (submitBtn) {
@@ -7269,6 +7274,7 @@ class SeatViewApp {
     // one in place.
     const formSnapshot = {
       editingReviewId: state.editingReviewId,
+      editingLimited: !!(state.editingReviewId && state.editingLimited),
       activeModalSeatKey: state.activeModalSeatKey,
       tempUploadedPhotos: state.tempUploadedPhotos,
       ticketVerified: state.ticketVerified,
@@ -7294,7 +7300,7 @@ class SeatViewApp {
 
     // Photo upload is mandatory (supports both tempUploadedPhotos and currentUploadedPhotoBase64)
     const hasPhotos = formSnapshot.tempUploadedPhotos && formSnapshot.tempUploadedPhotos.length > 0;
-    if (!hasPhotos && !state.currentUploadedPhotoBase64) {
+    if (!formSnapshot.editingLimited && !hasPhotos && !state.currentUploadedPhotoBase64) {
       await this.showAlertDialog("사진 업로드 필요", "시야 등록을 위해 실제 좌석 시야 사진 업로드는 필수입니다.");
       if (submitBtn) {
         submitBtn.disabled = false;
@@ -7311,7 +7317,7 @@ class SeatViewApp {
     const isRatingExemptAccount = RATING_EXEMPT_EMAILS.includes(formSnapshot.userEmail);
     const ratingContainer = document.getElementById("form-rating-stars");
     const ratingVal = ratingContainer ? parseInt(ratingContainer.dataset.value, 10) || 0 : 0;
-    if (!isRatingExemptAccount && ratingVal < 1) {
+    if (!formSnapshot.editingLimited && !isRatingExemptAccount && ratingVal < 1) {
       await this.showAlertDialog("별점 선택 필요", "이 자리에서 시야가 얼마나 좋았는지 별점을 선택해 주세요.");
       if (submitBtn) {
         submitBtn.disabled = false;
@@ -7323,7 +7329,7 @@ class SeatViewApp {
     // 관람평도 필수(2026-12-10~): 공백 빼고 5자 이상 300자 이하.
     // 에디터 운영 계정은 별점과 같은 이유로 제외.
     const commentLen = this.trimReviewText(document.getElementById("form-comment").value).length;
-    if (!isRatingExemptAccount && (commentLen < COMMENT_MIN_LEN || commentLen > COMMENT_MAX_LEN)) {
+    if (!formSnapshot.editingLimited && !isRatingExemptAccount && (commentLen < COMMENT_MIN_LEN || commentLen > COMMENT_MAX_LEN)) {
       await this.showAlertDialog(
         "관람평 입력 필요",
         commentLen > COMMENT_MAX_LEN
@@ -7339,21 +7345,24 @@ class SeatViewApp {
       return;
     }
 
-    // One seat-view report per seat per user. This is mainly a race-condition
-    // backstop now — the real check happens at click-time in
-    // addCurrentSeatToTicketbook(), before the user fills out the form.
-    if (!formSnapshot.editingReviewId) {
-      const dbKeyForCheck = formSnapshot.activeModalSeatKey;
-      const realSeatIdForCheck = /^\d+$/.test(String(dbKeyForCheck)) ? parseInt(dbKeyForCheck, 10) : null;
-      if (await this.hasExistingSeatReview(realSeatIdForCheck, isMusical)) {
-        await this.showAlertDialog("중복 등록 불가", "이 좌석에는 이미 시야 사진을 등록하셨습니다.\n\n한 좌석당 1인 1건만 등록할 수 있어요. 기존 등록 내역은 마이페이지에서 수정하거나 삭제할 수 있습니다.");
+    // 중복 등록 규칙(2026-12-29): 같은 사람 + 같은 좌석 + 같은 관람일만 막는다(다른 날 또 본 기록은 허용).
+    // 관람일은 폼에서 고른 값 기준이라 제출할 때 검사한다. 수정할 때는 자기 자신은 빼고 본다.
+    const dbKeyForCheck = formSnapshot.activeModalSeatKey;
+    const realSeatIdForCheck = /^\d+$/.test(String(dbKeyForCheck)) ? parseInt(dbKeyForCheck, 10) : null;
+    {
+      const dateElForCheck = document.getElementById("form-match-date");
+      const dupResult = await this.hasExistingSeatReview(realSeatIdForCheck, isMusical, dateElForCheck ? dateElForCheck.value : "", formSnapshot.editingReviewId || null);
+      if (dupResult) {
+        await this.showSeatDuplicateAlert(dupResult);
         if (submitBtn) {
           submitBtn.disabled = false;
           submitBtn.innerHTML = originalBtnHtml;
         }
         return;
       }
+    }
 
+    if (!formSnapshot.editingReviewId) {
       // Same photo reposted under a different seat — catches copy/paste
       // reuse (own or someone else's photo) rather than a genuine new-seat
       // submission. Only checked for brand-new reviews; edits to an
@@ -7388,7 +7397,7 @@ class SeatViewApp {
 
     const externalLinkRaw = document.getElementById("form-external-link").value.trim();
     let externalLinkVal = null;
-    if (externalLinkRaw) {
+    if (externalLinkRaw && !formSnapshot.editingLimited) {
       const normalizedLink = this.normalizeExternalLink(externalLinkRaw);
       if (!this.detectExternalLinkPlatform(normalizedLink)) {
         await this.showAlertDialog("링크 오류", "네이버 블로그(blog.naver.com), 네이버 카페(cafe.naver.com), 인스타그램(instagram.com) 링크만 등록할 수 있어요.");
@@ -7405,7 +7414,7 @@ class SeatViewApp {
     // actually confirmed the submission (existing/already-hosted photos in
     // an edit pass straight through unchanged).
     let finalImagesList;
-    try {
+    if (!formSnapshot.editingLimited) try {
       finalImagesList = (formSnapshot.tempUploadedPhotos && formSnapshot.tempUploadedPhotos.length > 0)
         ? await this.resolveFinalImageUrls(formSnapshot.tempUploadedPhotos)
         : [state.currentUploadedPhotoBase64];
@@ -7418,7 +7427,7 @@ class SeatViewApp {
       }
       return;
     }
-    const finalImage = finalImagesList[0];
+    const finalImage = finalImagesList ? finalImagesList[0] : null;  // 제한 수정(관람일·공연명만)일 때는 사진을 다루지 않아 목록이 없다
 
     // Ticket photo attached via "좌석 인증(티켓)" — upload now only if a new
     // one was picked this session. Goes to the private "ticket-photos"
@@ -7447,6 +7456,20 @@ class SeatViewApp {
     // instead of creating a new ticket/review.
     if (formSnapshot.editingReviewId) {
       try {
+        if (formSnapshot.editingLimited) {
+          const limitedPayload = { watched_date: dateVal || null, mod_dtm: new Date().toISOString() };
+          if (isMusical && formSnapshot.showField) {
+            limitedPayload.musical_show_id = formSnapshot.showField.musical_show_id;
+            limitedPayload.show_name_text = formSnapshot.showField.show_name_text;
+          }
+          if (!isMusical && formSnapshot.gameField !== undefined) limitedPayload.baseball_game_id = formSnapshot.gameField;
+          const { error: limitedErr } = await supabaseClient
+            .from(isMusical ? 'musical_seat_reviews' : 'baseball_seat_reviews')
+            .update(limitedPayload)
+            .eq('id', formSnapshot.editingReviewId)
+            .eq('user_id', formSnapshot.userId);
+          if (limitedErr) throw limitedErr;
+        } else {
         const updatePayload = {
           image_urls: finalImagesList,
           content: commentVal,
@@ -7490,9 +7513,11 @@ class SeatViewApp {
         if (formSnapshot.ticketPhotoRemovedExisting && !newTicketPhotoUrl) {
           this.deleteTicketPhotosFromStorage([formSnapshot.ticketPhotoRemovedExisting]);
         }
+        }
         state.editingOriginalPhotos = null;
 
         state.editingReviewId = null;
+        this.setFormLimitedEdit(false);
         const titleEl = document.getElementById("add-ticket-modal-title");
         if (titleEl) titleEl.textContent = "좌석 시야 사진 등록";
         if (submitBtn) {
@@ -7518,7 +7543,8 @@ class SeatViewApp {
           submitBtn.disabled = false;
           submitBtn.innerHTML = originalBtnHtml;
         }
-        await this.showAlertDialog("수정 실패", "기록 수정 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");
+        if (error && error.code === '23505') await this.showSeatDuplicateAlert("same_date");
+        else await this.showAlertDialog("수정 실패", "기록 수정 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");
       }
       return;
     }
@@ -7645,7 +7671,7 @@ class SeatViewApp {
         if (error && error.code === '23505') {
           // Unique-constraint violation means the app-level pre-check above
           // lost a race (e.g. the same seat submitted from two tabs at once).
-          await this.showAlertDialog("중복 등록 불가", "이 좌석에는 이미 시야 사진을 등록하셨습니다.\n\n한 좌석당 1인 1건만 등록할 수 있어요.");
+          await this.showSeatDuplicateAlert("same_date");
         } else if (error && error.message && error.message.includes("Rate limit exceeded")) {
           await this.showAlertDialog("잠시만 기다려 주세요", "짧은 시간에 너무 많은 시야 정보가 등록되어 잠시 제한되었습니다.\n몇 분 후 다시 시도해 주세요.");
         } else {
@@ -7744,20 +7770,46 @@ class SeatViewApp {
 
   // Shared by the click-time check in addCurrentSeatToTicketbook() and the
   // submit-time backstop in saveNewTicket().
-  async hasExistingSeatReview(realSeatId, isMusical) {
+  // 같은 좌석에 내가 이미 남긴 후기와 겹치는지 본다(2026-12-29 규칙, 모든 계정 동일).
+  //  - "same_date": 같은 관람일(둘 다 비어 있는 경우 포함) 후기가 이미 있음 → 막음 (DB 고유 제약과 같은 기준)
+  //  - "need_date": 이 좌석에 후기가 이미 있는데 이번 관람일이 비어 있음 → 관람일을 고르라고 안내
+  //  - false: 등록 가능
+  // excludeId: 수정 중인 후기 자신은 빼고 본다.
+  async hasExistingSeatReview(realSeatId, isMusical, watchedDate, excludeId) {
     if (!supabaseClient || !state.userId || realSeatId === null) return false;
-    if (state.userId === EDITOR_USER_ID) return false;
     try {
       const { data, error } = await supabaseClient
         .from(isMusical ? 'musical_seat_reviews' : 'baseball_seat_reviews')
-        .select('id')
+        .select('id, watched_date')
         .eq(isMusical ? 'musical_seat_id' : 'baseball_seat_id', realSeatId)
-        .eq('user_id', state.userId)
-        .limit(1);
-      return !error && data && data.length > 0;
+        .eq('user_id', state.userId);
+      if (error || !data) return false;
+      const others = data.filter(r => excludeId == null || String(r.id) !== String(excludeId));
+      if (!others.length) return false;
+      const date = watchedDate || null;
+      if (!date) return "need_date";
+      if (others.some(r => (r.watched_date || null) === date)) return "same_date";
+      return false;
     } catch (e) {
       console.warn("Duplicate seat review check error:", e);
       return false;
+    }
+  }
+
+  // 제한 수정(등록 3일 지난 기록): 관람일·공연명 칸만 보이게 한다. 숨기는 칸은 index.html의 data-limited-hide.
+  setFormLimitedEdit(on) {
+    state.editingLimited = !!on;
+    const form = document.getElementById("add-ticket-form");
+    if (form) form.classList.toggle("limited-edit", !!on);
+    const note = document.getElementById("form-limited-edit-note");
+    if (note) note.style.display = on ? "block" : "none";
+  }
+
+  async showSeatDuplicateAlert(kind) {
+    if (kind === "need_date") {
+      await this.showAlertDialog("관람일을 선택해 주세요", "이 좌석에는 이미 시야 사진을 등록하셨어요.\n\n같은 좌석에 다시 등록하려면 관람일을 선택해 주세요.");
+    } else {
+      await this.showAlertDialog("중복 등록 불가", "같은 날 같은 좌석은 이미 등록하셨어요.\n\n다른 날 관람하셨다면 관람일을 바꿔 주세요. 기존 등록 내역은 마이페이지에서 확인할 수 있어요.");
     }
   }
 
@@ -8334,15 +8386,8 @@ class SeatViewApp {
 
     if (!state.activeModalSeatKey) return;
 
-    // Check for a duplicate up front — before the user fills out photos and
-    // a comment — so a "already registered" rejection can't hit them after
-    // they've already done the work.
-    const realSeatIdForCheck = /^\d+$/.test(String(state.activeModalSeatKey)) ? parseInt(state.activeModalSeatKey, 10) : null;
-    if (await this.hasExistingSeatReview(realSeatIdForCheck, state.activeModalCategory === "musical")) {
-      this.closeModal("modal-seat-detail");
-      await this.showAlertDialog("중복 등록 불가", "이 좌석에는 이미 시야 사진을 등록하셨습니다.\n\n한 좌석당 1인 1건만 등록할 수 있어요. 기존 등록 내역은 마이페이지에서 수정하거나 삭제할 수 있습니다.");
-      return;
-    }
+    // (2026-12-29) 예전엔 여기서 "이 좌석에 이미 등록" 여부를 미리 막았지만, 이제 같은 좌석도
+    // 관람일이 다르면 등록할 수 있어서 관람일을 고른 뒤 제출할 때(submit) 검사한다.
 
     svTrack("review_start", { seat_category: state.activeModalCategory });
 
@@ -8373,6 +8418,7 @@ class SeatViewApp {
       state.tempUploadedPhotos = [];
       this.renderUploadedPhotosThumbnails();
       state.editingReviewId = null;
+      this.setFormLimitedEdit(false);
 
       const titleEl = document.getElementById("add-ticket-modal-title");
       if (titleEl) titleEl.textContent = "좌석 시야 사진 등록";
@@ -8449,6 +8495,7 @@ class SeatViewApp {
 
     // Make sure nothing carries over from a previous edit/submission
     state.editingReviewId = null;
+    this.setFormLimitedEdit(false);
     const titleEl = document.getElementById("add-ticket-modal-title");
     if (titleEl) titleEl.textContent = "좌석 시야 사진 등록";
 

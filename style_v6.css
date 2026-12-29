@@ -6345,3 +6345,6 @@ button.form-game-chip.is-selected {
 #modal-seat-uploader.is-moved { display: flex; align-items: baseline; min-width: 0; }
 #modal-seat-uploader .moved-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #modal-seat-uploader .moved-tag { flex-shrink: 0; white-space: nowrap; }
+
+/* 제한 수정(등록 3일 지난 기록, 2026-12-29): 관람일·공연명 칸만 보인다 */
+#add-ticket-form.limited-edit [data-limited-hide] { display: none !important; }
