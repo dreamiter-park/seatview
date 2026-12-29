@@ -5455,6 +5455,8 @@ class SeatViewApp {
         // instead of scrolling through everyone else's.
         if (options.ownReviewsOnly && state.userId) {
           reviewsQuery = reviewsQuery.eq('user_id', state.userId);
+          // 마이페이지 카드에서 열면 그 카드의 기록 하나만 연다(같은 좌석에 내 기록이 여러 개일 수 있음, 2026-12-29)
+          if (options.reviewId != null) reviewsQuery = reviewsQuery.eq('id', options.reviewId);
         }
 
         const { data: reviews, error } = await reviewsQuery
@@ -5622,27 +5624,15 @@ class SeatViewApp {
     // my own existing entry, not registering a new one or comparing.
     const compareBtn = document.getElementById("btn-detail-compare");
     const reportBtn = document.getElementById("btn-detail-report");
-    const editBtn = document.getElementById("btn-detail-edit");
-    const deleteBtn = document.getElementById("btn-detail-delete");
-    const expiredNoteEl = document.getElementById("detail-edit-window-expired-note");
     const ownMode = state.activeModalOwnReviewsOnly && hasPhotos;
     // The buttons themselves used to stay visible past the 3-day edit/delete
     // window — clicking either still worked, just to bounce you off an
     // "expired" alert dialog. Terms 제7조 says the capability is simply gone
     // after 3 days, so the buttons should read that way too: hidden, with a
     // short note instead of a dead-looking control that invites a click.
-    const withinWindow = ownMode && this.modalImages.length > 0 && this.isWithinEditWindow(this.modalImages[0].insDtm);
     if (compareBtn) compareBtn.style.display = state.activeModalOwnReviewsOnly ? "none" : "";
     if (reportBtn) reportBtn.style.display = state.activeModalOwnReviewsOnly ? "none" : "";
-    // 2026-12-29: 3일이 지나도 관람일·공연명(야구는 경기)만은 고칠 수 있다 → 수정 버튼은 늘 보이고 이름만 바뀐다.
-    // 삭제는 예전처럼 3일 이내만.
-    if (editBtn) {
-      editBtn.style.display = ownMode ? "flex" : "none";
-      editBtn.innerHTML = withinWindow ? '<i data-lucide="pencil"></i> 기록 수정' : '<i data-lucide="calendar"></i> 관람일·공연명 수정';
-      if (window.lucide) lucide.createIcons();
-    }
-    if (deleteBtn) deleteBtn.style.display = withinWindow ? "flex" : "none";
-    if (expiredNoteEl) expiredNoteEl.style.display = (ownMode && !withinWindow) ? "block" : "none";
+    this.refreshOwnReviewActions(ownMode);
 
     // Owns its own back-stop like any normal modal: from the bottom sheet,
     // back closes it and reveals venue-detail underneath; from venue-detail
@@ -5720,6 +5710,30 @@ class SeatViewApp {
 
   // Both 3-day windows share the same rule, so this checks whichever
   // timestamp is relevant (delete uses a ticket, edit uses a modal image).
+  // 마이페이지에서 연 내 기록의 수정·삭제 버튼. "지금 보고 있는 기록"의 등록일 기준(2026-12-29):
+  //  - 3일 이내: 기록 수정 + 기록 삭제
+  //  - 3일 지남: 관람일·공연명 수정만 (삭제 불가, 안내는 수정 화면에 나온다)
+  // 같은 좌석에 내 기록이 여러 개면 넘길 때마다 다시 판단한다(updateModalImage에서도 부름).
+  refreshOwnReviewActions(ownModeArg) {
+    const editBtn = document.getElementById("btn-detail-edit");
+    const deleteBtn = document.getElementById("btn-detail-delete");
+    const expiredNoteEl = document.getElementById("detail-edit-window-expired-note");
+    if (expiredNoteEl) expiredNoteEl.style.display = "none";
+    const ownMode = ownModeArg !== undefined ? ownModeArg : !!(state.activeModalOwnReviewsOnly && state.activeModalHasPhotos);
+    const current = (this.modalImages || [])[this.currentImageIndex];
+    const withinWindow = ownMode && !!current && this.isWithinEditWindow(current.insDtm);
+    if (editBtn) {
+      editBtn.style.display = ownMode ? "flex" : "none";
+      const label = withinWindow ? "edit" : "limited";
+      if (editBtn.dataset.mode !== label) {
+        editBtn.dataset.mode = label;
+        editBtn.innerHTML = withinWindow ? '<i data-lucide="pencil"></i> 기록 수정' : '<i data-lucide="calendar"></i> 관람일·공연명 수정';
+        if (window.lucide) lucide.createIcons();
+      }
+    }
+    if (deleteBtn) deleteBtn.style.display = withinWindow ? "flex" : "none";
+  }
+
   isWithinEditWindow(insDtm) {
     if (!insDtm) return false;
     const diffDays = Math.abs(new Date() - new Date(insDtm)) / (1000 * 60 * 60 * 24);
@@ -5850,6 +5864,7 @@ class SeatViewApp {
   }
 
   updateModalImage() {
+    if (state.activeModalOwnReviewsOnly) this.refreshOwnReviewActions();
     const imgEl = document.getElementById("modal-seat-img");
     const dirEl = document.getElementById("modal-seat-direction");
     const descEl = document.getElementById("modal-seat-description");
@@ -6674,7 +6689,7 @@ class SeatViewApp {
         </div>
       `;
       if (ticket.seatId) {
-        card.onclick = () => this.openSeatDetail(ticket.seatId, { ownReviewsOnly: true, category: activeCategory });
+        card.onclick = () => this.openSeatDetail(ticket.seatId, { ownReviewsOnly: true, category: activeCategory, reviewId: ticket.id });
       }
       archiveContainer.insertBefore(card, sentinel.parentNode === archiveContainer ? sentinel : null);
     };
