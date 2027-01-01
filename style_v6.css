@@ -6348,3 +6348,71 @@ button.form-game-chip.is-selected {
 
 /* 제한 수정(등록 3일 지난 기록, 2026-12-29): 관람일·공연명 칸만 보인다 */
 #add-ticket-form.limited-edit [data-limited-hide] { display: none !important; }
+
+/* ==========================================================================
+   하단 고정 탭(2027-01) — 기존 .app-nav / .nav-item 스타일을 그대로 쓰고 배치만 더한다.
+   PC: .phone-frame(패널) 맨 아래 칸(.app-content 아래 형제)이라 내용과 겹치지 않음.
+       좌석 화면처럼 패널이 넓어져도 버튼 묶음은 가운데 430px.
+   모바일(≤480px): 화면 아래 고정(기존 .app-nav 모바일 규칙) + 아이폰 홈 바 영역만큼 높이 추가.
+   ========================================================================== */
+.app-nav {
+  flex-shrink: 0;
+  padding-bottom: 0;
+}
+.app-nav-inner {
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  width: 100%;
+  max-width: 430px;
+  height: 100%;
+  margin: 0 auto;
+}
+.app-nav .nav-item {
+  font-family: var(--font-body);
+}
+/* 휴대폰 키보드가 올라온 동안은 숨김(kb-open은 휴대폰 폭에서만 붙음) */
+body.kb-open .app-nav {
+  display: none;
+}
+/* 헤더 마이페이지 아이콘 — 하단 탭과 겹쳐서 숨김(PC·모바일 모두) */
+.header-mypage-hidden {
+  display: none !important;
+}
+
+@media (max-width: 480px) {
+  /* 팝업(좌석 창·등록 창 등)이 열린 동안 숨김. PC는 팝업이 패널 전체를 덮어서 따로 숨기지 않음
+     (숨기면 패널 안 내용 높이가 바뀌어 뒤 화면이 출렁일 수 있음) */
+  body.modal-open .app-nav {
+    display: none;
+  }
+  .app-nav {
+    height: calc(64px + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  /* 맨 아래 광고·푸터 링크가 탭에 가리지 않게 탭 높이만큼 더 띄움 */
+  .app-content {
+    padding-bottom: calc(20px + 64px + env(safe-area-inset-bottom));
+  }
+  body.kb-open .app-content {
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  }
+  #btn-scroll-top {
+    bottom: calc(16px + 64px + env(safe-area-inset-bottom));
+  }
+  .toast-container {
+    bottom: calc(20px + 64px + env(safe-area-inset-bottom)) !important;
+  }
+}
+
+@media (min-width: 481px) {
+  /* PC: "맨 위로" 버튼을 화면 구석이 아니라 패널 안, 탭 바로 위에 */
+  #btn-scroll-top {
+    position: absolute;
+    right: 16px;
+    bottom: calc(64px + 16px);
+  }
+  .toast-container {
+    bottom: calc(64px + 20px);
+  }
+}

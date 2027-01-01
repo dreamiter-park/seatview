@@ -1055,6 +1055,22 @@ class SeatViewApp {
   }
 
   setupListeners() {
+    // 하단 탭(2027-01): 휴대폰에서 글 입력칸을 누르면 키보드가 화면 아래를 덮으므로 탭을 잠깐 숨긴다(PC는 그대로).
+    const isPhoneWidth = () => window.matchMedia("(max-width: 480px)").matches;
+    const isTextField = (el) => el && (el.tagName === "TEXTAREA" || el.tagName === "SELECT" ||
+      (el.tagName === "INPUT" && !["checkbox", "radio", "button", "submit", "file", "range", "color"].includes((el.type || "").toLowerCase())));
+    document.addEventListener("focusin", (e) => {
+      if (isPhoneWidth() && isTextField(e.target)) document.body.classList.add("kb-open");
+    });
+    // 첫 화면(홈)은 navigateTo를 거치지 않고 열리므로 여기서 한 번 강조(주소로 바로 들어온 화면은 이후 navigateTo가 다시 맞춤)
+    this.updateBottomNav(state.currentView);
+    document.addEventListener("focusout", () => {
+      // 입력칸끼리 옮겨 다닐 때 깜빡이지 않게, 포커스가 다 빠진 뒤에 판단
+      setTimeout(() => {
+        if (!isTextField(document.activeElement)) document.body.classList.remove("kb-open");
+      }, 0);
+    });
+
     // "맨 위로" 플로팅 버튼 — 실제 스크롤 컨테이너가 화면 폭에 따라 둘 중
     // 하나로 갈린다(style_v6.css의 481px 미만 미디어쿼리 참고): 좁은 화면
     // (실제 모바일)에서는 body/문서 자체가 스크롤되고, 넓은 화면(데스크톱
@@ -1370,6 +1386,37 @@ class SeatViewApp {
 
   // 화면별 주소창 표시. 공연장 상세는 어느 공연장인지 알 수 있게
   // /venue/<번호> (검색엔진용 대표 주소와 같은 형태)로, 나머지는 "#화면이름".
+  // 하단 탭(2027-01): 화면 → 강조할 탭. 비교·공지 등은 강조 없음(null).
+  bottomTabForView(viewId) {
+    if (viewId === "main") return "home";
+    if (viewId === "venues" || viewId === "venue-detail") return "venues";
+    if (["stadiums-lab", "stadiums", "stadium-map", "stadium-detail", "stadiums-soccer"].includes(viewId)) return "stadiums";
+    if (viewId === "ticketbook") return "ticketbook";
+    return null;
+  }
+
+  updateBottomNav(viewId) {
+    const tab = this.bottomTabForView(viewId);
+    document.querySelectorAll("#app-bottom-nav .nav-item").forEach(btn => {
+      const on = btn.dataset.tab === tab;
+      btn.classList.toggle("active", on);
+      if (on) btn.setAttribute("aria-current", "page"); else btn.removeAttribute("aria-current");
+    });
+  }
+
+  // 탭 누름: 이미 그 탭의 첫 화면이면 맨 위로, 아니면 그 탭의 첫 화면(목록)으로 이동.
+  // 공연장 화면(좌석 배치도)에서 공연장 탭 → 공연장 목록(운영자 결정 2027-01).
+  onBottomTab(tab) {
+    const targetView = { home: "main", venues: "venues", stadiums: "stadiums-lab", ticketbook: "ticketbook" }[tab];
+    if (!targetView) return;
+    svTrack("bottom_tab_click", { tab, from_view: state.currentView || "" });
+    if (state.currentView === targetView) {
+      this.scrollToTop();
+      return;
+    }
+    this.navigateTo(targetView);
+  }
+
   viewUrl(viewId) {
     if (viewId === "venue-detail" && state.selectedVenue) {
       return `/venue/${state.selectedVenue.id}`;
@@ -1480,13 +1527,9 @@ class SeatViewApp {
     if (viewId === "stadium-map") this.injectKakaoAd("ad-slot-stadium-map", "DAN-CtgChTKnhEpfWomO");
     if (viewId === "stadium-detail" && state.stadiumFromMap) this.injectKakaoAd("ad-slot-stadium-detail", "DAN-kOcP8nPwMZ9LlLaK");
 
-    // Update Bottom Navigation state (stadium-detail counts as part of the
-    // "시야등록" tab since it's reached by drilling into stadiums)
-    document.querySelectorAll(".nav-item").forEach(nav => {
-      const target = nav.dataset.target;
-      const isActive = target === viewId || (target === "stadiums" && viewId === "stadium-detail");
-      nav.classList.toggle("active", isActive);
-    });
+    // 하단 탭 강조(2027-01) — 새로고침·주소 직접 접속·뒤로가기도 모두 여기를 지난다.
+    this.updateBottomNav(viewId);
+    document.body.classList.remove("kb-open");  // 화면을 옮기면 키보드용 숨김은 해제
 
     // --- Dynamic Header Layout Updates (Requirement 10) ---
     const logoEl = document.getElementById("header-logo");
@@ -8610,6 +8653,9 @@ class SeatViewApp {
   closeModal(modalId, triggeredByPopState = false) {
     const modal = document.getElementById(modalId);
     if (modal) {
+      // 하단 탭(2027-01): 팝업 안 입력칸에 포커스가 있던 채로 닫히면 키보드용 숨김(kb-open)이 남을 수 있어 같이 푼다.
+      if (document.activeElement && modal.contains(document.activeElement)) document.activeElement.blur();
+      document.body.classList.remove("kb-open");
       // A "!" field tooltip is a fixed-position bubble appended to <body>,
       // outside the modal's own DOM — closing the modal doesn't remove it,
       // so it was left floating on screen over whatever's underneath.

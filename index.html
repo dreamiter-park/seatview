@@ -99,7 +99,7 @@
        (고정한 파일은 기존 @latest와 바이트 단위로 동일 — 동작 변화 없음. 버전을 올릴 땐 해시도 같이 갱신) -->
   <script src="https://unpkg.com/lucide@1.47.0/dist/umd/lucide.min.js" integrity="sha384-v15JX+vZHMR3T6LQR9N6e6wIKrKOdNTbdj8j+e5irqq3L9gCauJz2vGlUzomWyUp" crossorigin="anonymous"></script>
   <!-- Custom Styling -->
-  <link rel="stylesheet" href="/style_v6.css?v=6.60">
+  <link rel="stylesheet" href="/style_v6.css?v=6.61">
   <link rel="stylesheet" href="/map_style.css?v=2.2">
 </head>
 <body>
@@ -138,7 +138,8 @@
           <button class="icon-btn" onclick="app.navigateTo('compare')" aria-label="1:1 시야 비교">
             <i data-lucide="columns"></i>
           </button>
-          <button class="icon-btn" onclick="app.navigateTo('ticketbook')" aria-label="마이페이지">
+          <!-- 마이페이지 아이콘: 하단 탭(마이기록)과 겹쳐서 숨김(2027-01). 되살리려면 class의 header-mypage-hidden만 지우면 됨 -->
+          <button class="icon-btn header-mypage-hidden" onclick="app.navigateTo('ticketbook')" aria-label="마이기록">
             <i data-lucide="user"></i>
           </button>
         </div>
@@ -745,6 +746,26 @@
 
       </main>
 
+      <!-- 하단 고정 탭(2027-01): 홈 / 공연장 / 야구장 / 마이기록. 새 화면·주소 없이 기존 navigateTo를 그대로 부른다.
+           강조는 navigateTo()가 화면에 맞춰 바꾼다(updateBottomNav). 팝업이 열렸거나(body.modal-open)
+           휴대폰 키보드가 올라오면(body.kb-open) 숨긴다. -->
+      <nav class="app-nav" id="app-bottom-nav" aria-label="주요 메뉴">
+        <div class="app-nav-inner">
+          <button type="button" class="nav-item" data-tab="home" aria-label="홈" onclick="app.onBottomTab('home')">
+            <i data-lucide="house"></i><span>홈</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="venues" aria-label="공연장" onclick="app.onBottomTab('venues')">
+            <i data-lucide="drama"></i><span>공연장</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="stadiums" aria-label="야구장" onclick="app.onBottomTab('stadiums')">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M5.6 4.4a13 13 0 0 1 0 15.2"/><path d="M18.4 4.4a13 13 0 0 0 0 15.2"/></svg><span>야구장</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="ticketbook" aria-label="마이기록" onclick="app.onBottomTab('ticketbook')">
+            <i data-lucide="notebook-pen"></i><span>마이기록</span>
+          </button>
+        </div>
+      </nav>
+
       <!-- 맨 위로 스크롤 플로팅 버튼 — 일정 이상 스크롤했을 때만 나타남.
            app.js의 스크롤 리스너가 .visible 클래스를 토글한다. -->
       <button type="button" id="btn-scroll-top" onclick="app.scrollToTop()" aria-label="맨 위로 이동">
@@ -1266,7 +1287,7 @@
   <!-- Supabase JS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0" integrity="sha384-JBR+x8blGwjDRO63aHCGiZMD4VNiTR4ZUGA+N6ZKLf3zNt1fK8IBpcgPaMrxqWBp" crossorigin="anonymous"></script>
   <script src="/stadiums/jamsil.js?v=4.5"></script>
-  <script src="/app_v6.js?v=10.76"></script>
+  <script src="/app_v6.js?v=10.77"></script>
 
   <!-- Kakao AdFit -->
   <script type="text/javascript" src="//t1.kakaocdn.net/kas/static/ba.min.js" async></script>
