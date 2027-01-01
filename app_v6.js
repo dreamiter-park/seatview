@@ -113,6 +113,9 @@ const STADIUM_SEARCH_ALIASES = {
 // 좌석 주소(/stadium/<구장>/<구역>/<좌석번호>)를 만들고 여는 구장: 지금 운영 중인 고척·수원만(2026-12-17 운영자 요청 —
 // 닫혀 있는 구장(상암 등)은 좌석 주소를 만들지 않는다). 구장을 새로 열 때 여기에 추가.
 const SEAT_URL_STADIUMS = ["gocheok", "suwon"];
+// 마이기록(2027-01): 마지막으로 본 탭(공연장/프로야구장) 기억용 키, '관람일 미입력' 묶음 안내 문구 표시 여부(빼려면 false).
+const MYLOG_TAB_KEY = "seatview_mylog_tab";
+const MYLOG_SHOW_UNDATED_HINT = true;
 
 const STADIUM_MAP_LAB = {
   gocheok: {
@@ -1575,7 +1578,7 @@ class SeatViewApp {
     } else if (viewId === "compare") {
       document.title = "1:1 시야 비교 | 잘보여유";
     } else if (viewId === "ticketbook") {
-      document.title = "마이페이지 | 잘보여유";
+      document.title = "마이기록 | 잘보여유";
     } else if (viewId === "notice") {
       document.title = "공지사항 | 잘보여유";
     // [랭킹 보류] } else if (viewId === "ranking") {
@@ -1586,13 +1589,7 @@ class SeatViewApp {
 
     // Specific Screen Initialization
     if (viewId === "ticketbook") {
-      // Default to 공연장 the first time mypage is visited this
-      // session; a later category switch is remembered on repeat visits.
-      if (!state.ticketbookCategory) state.ticketbookCategory = "musical";
-      if (state.ticketbookCategory === "musical" && !state.musicalTickets) {
-        this.loadMusicalTickets().then(() => this.renderTicketbook());
-      }
-      this.renderTicketbook();
+      this.enterMyRecords();
     } else if (viewId === "compare") {
       this.renderCompareView();
     } else if (viewId === "notice") {
@@ -1674,6 +1671,16 @@ class SeatViewApp {
       return;
     }
     svTrack("login_click", { method: "kakao" });
+    // 마이기록 화면에서 로그인하면 돌아와서 마이기록을 다시 연다(2027-01). 좌석 등록 중 로그인(add_seat_photo)은 그대로 둠.
+    try {
+      const prev = sessionStorage.getItem("seatview_pending_login_state");
+      if (state.currentView === "ticketbook" && !prev) {
+        sessionStorage.setItem("seatview_pending_login_state", JSON.stringify({ action: { type: "open_view", view: "ticketbook" } }));
+      } else if (state.currentView !== "ticketbook" && prev && prev.includes('"open_view"')) {
+        // 예전에 마이기록에서 로그인하다 취소한 흔적이면 지운다(다른 화면에서 로그인했는데 마이기록으로 튀지 않게)
+        sessionStorage.removeItem("seatview_pending_login_state");
+      }
+    } catch (e) { /* sessionStorage 불가 환경은 건너뜀 */ }
     const { data, error } = await supabaseClient.auth.signInWithOAuth({
       provider: 'kakao',
       options: {
@@ -1702,6 +1709,11 @@ class SeatViewApp {
     state.userAvatarUrl = "";
     state.kakaoAvatarUrl = "";
     state.userEmail = "";
+    // 마이기록: 다음에 다른 계정으로 로그인했을 때 이전 기록·탭이 남지 않게
+    state.musicalTickets = null;
+    state.musicalTicketCount = 0;
+    state.tickets = [];
+    state.ticketbookCategory = null;
 
     localStorage.removeItem("seatview_nickname");
     localStorage.removeItem("seatview_favorite_stadium");
@@ -1765,13 +1777,21 @@ class SeatViewApp {
 
         // Fetch user reviews directly from Supabase db
         try {
-          const { data: dbReviews, error: dbReviewsErr } = await supabaseClient
+          const { data: allBaseballReviews, error: dbReviewsErr } = await supabaseClient
             .from('baseball_seat_reviews')
             .select('*')
             .eq('user_id', state.userId)
             .order('ins_dtm', { ascending: false });
 
-          if (!dbReviewsErr && dbReviews) {
+          if (!dbReviewsErr && allBaseballReviews) {
+            // 마이기록(2027-01): 관리자가 숨긴 기록은 뺀다.
+            const dbReviews = allBaseballReviews.filter(r => !r.is_blocked);
+            let gamesById = {};
+            const gameIds = [...new Set(dbReviews.map(r => r.baseball_game_id).filter(id => id != null))];
+            if (gameIds.length > 0) {
+              const { data: gameRows } = await supabaseClient.from('baseball_games').select('id, away_team, home_team').in('id', gameIds);
+              (gameRows || []).forEach(g => { gamesById[g.id] = g; });
+            }
             // baseball_seat_id is a real FK to baseball_seats.id now, so look up
             // the seat/block/stadium chain instead of guessing from a string.
             const seatIds = [...new Set(dbReviews.map(r => r.baseball_seat_id).filter(id => id != null))];
@@ -1810,7 +1830,14 @@ class SeatViewApp {
                 comment: r.content,
                 image: r.image_urls && r.image_urls.length > 0 ? r.image_urls[0] : "",
                 images: r.image_urls || [],
-                isTicketVerified: !!r.is_ticket_verified
+                isTicketVerified: !!r.is_ticket_verified,
+                // 마이기록 카드·요약용(2027-01)
+                watchedDate: r.watched_date || null,
+                rating: typeof r.rating === "number" ? r.rating : null,
+                title: (() => {
+                  const g = r.baseball_game_id ? gamesById[r.baseball_game_id] : null;
+                  return g && g.away_team && g.home_team ? `${g.away_team} vs ${g.home_team}` : null;
+                })()
               };
             });
           } else {
@@ -1828,7 +1855,8 @@ class SeatViewApp {
           const { count } = await supabaseClient
             .from('musical_seat_reviews')
             .select('id', { count: 'exact', head: true })
-            .eq('user_id', state.userId);
+            .eq('user_id', state.userId)
+            .not('is_blocked', 'is', true);
           state.musicalTicketCount = count || 0;
         } catch (countErr) {
           console.warn("Fetch musical review count error:", countErr);
@@ -1872,6 +1900,8 @@ class SeatViewApp {
                 await this.openSeatDetail(pending.action.seatKey, { category: pending.action.category });
                 setTimeout(() => this.addCurrentSeatToTicketbook(), 300);
               }, 400);
+            } else if (pending.action && pending.action.type === "open_view" && pending.action.view === "ticketbook") {
+              setTimeout(() => this.navigateTo("ticketbook"), 400);
             }
           } catch (e) {
             console.warn("Restore pending login state error:", e);
@@ -1891,7 +1921,9 @@ class SeatViewApp {
       const footer = document.getElementById("my-page-footer");
       if (footer) footer.style.display = "none";
     }
-    this.renderTicketbook();
+    // 마이기록 화면을 보고 있는 중에 로그인 확인이 끝나면, 공연 기록을 불러온 뒤 그리도록 진입 처리를 다시 탄다.
+    if (state.currentView === "ticketbook") this.enterMyRecords();
+    else this.renderTicketbook();
   }
 
   // --- Stadiums Selection View ---
@@ -6464,6 +6496,7 @@ class SeatViewApp {
   // --- Ticketbook Feature ---
   async switchTicketbookCategory(category) {
     state.ticketbookCategory = category;
+    try { localStorage.setItem(MYLOG_TAB_KEY, category); } catch (e) { /* 저장소를 못 쓰는 환경은 건너뜀 */ }
     document.querySelectorAll("#ticketbook-category-tabs .tab-btn").forEach(btn => {
       btn.classList.toggle("active", btn.dataset.category === category);
     });
@@ -6480,19 +6513,26 @@ class SeatViewApp {
   // separate and loaded lazily (only once, on first visit to the 공연장 탭)
   // since most sessions never touch it.
   async loadMusicalTickets() {
-    state.musicalTickets = [];
-    if (!supabaseClient || !state.userId) return;
+    // 불러오는 동안 목록을 미리 비우지 않는다 — 비우면 그 사이 화면에 "기록 없음"이 잠깐 보였다(2027-01).
+    if (!supabaseClient || !state.userId) { state.musicalTickets = []; return; }
     try {
-      const { data: dbReviews, error } = await supabaseClient
+      const { data: allReviews, error } = await supabaseClient
         .from('musical_seat_reviews')
         .select('*')
         .eq('user_id', state.userId)
         .order('ins_dtm', { ascending: false });
 
-      if (error || !dbReviews) return;
+      if (error || !allReviews) { state.musicalTickets = state.musicalTickets || []; return; }
+      // 마이기록(2027-01): 관리자가 숨긴 기록은 목록·숫자 모두에서 뺀다.
+      const dbReviews = allReviews.filter(r => !r.is_blocked);
 
       const seatIds = [...new Set(dbReviews.map(r => r.musical_seat_id).filter(id => id != null))];
-      let seatsById = {}, blocksById = {}, venuesById = {};
+      let seatsById = {}, blocksById = {}, venuesById = {}, showsById = {};
+      const showIds = [...new Set(dbReviews.map(r => r.musical_show_id).filter(id => id != null))];
+      if (showIds.length > 0) {
+        const { data: showRows } = await supabaseClient.from('musical_shows').select('id, show_name').in('id', showIds);
+        (showRows || []).forEach(s => { showsById[s.id] = s; });
+      }
 
       if (seatIds.length > 0) {
         const { data: seatRows } = await supabaseClient.from('musical_seats').select('*').in('id', seatIds);
@@ -6526,7 +6566,14 @@ class SeatViewApp {
           comment: r.content,
           image: r.image_urls && r.image_urls.length > 0 ? r.image_urls[0] : "",
           images: r.image_urls || [],
-          isTicketVerified: !!r.is_ticket_verified
+          isTicketVerified: !!r.is_ticket_verified,
+          // 마이기록 카드·요약용(2027-01)
+          venueId: venueRow ? venueRow.id : null,
+          watchedDate: r.watched_date || null,
+          // 실제 별점 우선, 없으면 운영자가 넣은 추정 점수(rating_est)
+          rating: typeof r.rating === "number" ? r.rating : (typeof r.rating_est === "number" ? r.rating_est : null),
+          title: (r.musical_show_id && showsById[r.musical_show_id] && showsById[r.musical_show_id].show_name)
+            || (typeof r.show_name_text === "string" && r.show_name_text.trim()) || null
         };
       });
     } catch (e) {
@@ -6535,150 +6582,160 @@ class SeatViewApp {
     }
   }
 
+  // 마이기록(2027-01) 기본 탭: 마지막으로 본 탭(localStorage) → 가장 최근에 등록한 기록 종류 → 공연장.
+  pickDefaultMyTab() {
+    try {
+      const saved = localStorage.getItem(MYLOG_TAB_KEY);
+      if (saved === "musical" || saved === "baseball") return saved;
+    } catch (e) { /* 저장소를 못 쓰는 환경은 건너뜀 */ }
+    const latest = (list) => (list || []).reduce((m, t) => Math.max(m, t.ins_dtm ? new Date(t.ins_dtm).getTime() : 0), 0);
+    const m = latest(state.musicalTickets), b = latest(state.tickets);
+    return b > m ? "baseball" : "musical";
+  }
+
+  // 마이기록 화면에 들어올 때(navigateTo). 공연 목록을 아직 안 불렀으면 불러온 뒤 다시 그린다.
+  enterMyRecords() {
+    const needMusical = state.isLoggedIn && !state.musicalTickets;
+    if (needMusical) {
+      this.loadMusicalTickets().then(() => {
+        if (!state.ticketbookCategory) state.ticketbookCategory = this.pickDefaultMyTab();
+        if (state.currentView === "ticketbook") this.renderTicketbook();
+      });
+    } else if (!state.ticketbookCategory && state.isLoggedIn) {
+      state.ticketbookCategory = this.pickDefaultMyTab();
+    }
+    this.renderTicketbook();
+  }
+
+  // "2026.12.13 (토)" — watched_date(YYYY-MM-DD)를 그 날짜 그대로 읽는다(시간대 영향 없음).
+  formatMyRecordDate(ymd) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd || "");
+    if (!m) return "";
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return `${m[1]}.${m[2]}.${m[3]} (${"일월화수목금토"[d.getDay()]})`;
+  }
+
   renderTicketbook() {
     const loginPrompt = document.getElementById("ticketbook-login-prompt");
     const statsCard = document.getElementById("ticketbook-stats-card");
-    const heading = document.getElementById("ticketbook-heading");
     const archiveContainer = document.getElementById("tickets-archive-container");
-    const footer = document.getElementById("my-page-footer");
     const categoryTabs = document.getElementById("ticketbook-category-tabs");
-    const viewToggleBtn = document.getElementById("btn-ticket-view-toggle");
-    const searchToggleBtn = document.getElementById("btn-ticket-search-toggle");
+    const summaryEl = document.getElementById("mylog-summary");
+    const actionsEl = document.getElementById("mylog-actions");
+    const searchBox = document.getElementById("ticket-search-box");
 
     if (!state.isLoggedIn) {
       if (loginPrompt) loginPrompt.style.display = "flex";
       if (statsCard) statsCard.style.display = "none";
-      if (heading) heading.style.display = "none";
       if (archiveContainer) archiveContainer.innerHTML = "";
-      if (footer) footer.style.display = "none";
       if (categoryTabs) categoryTabs.style.display = "none";
-      if (viewToggleBtn) viewToggleBtn.style.display = "none";
-      if (searchToggleBtn) searchToggleBtn.style.display = "none";
+      if (summaryEl) summaryEl.style.display = "none";
+      if (actionsEl) actionsEl.style.display = "none";
       // 검색창을 켜둔 채로 로그아웃했을 수 있으니, 다시 로그인했을 때
       // 열려있는 채로 남아있지 않도록 같이 닫아준다.
-      const searchBox = document.getElementById("ticket-search-box");
       if (searchBox) searchBox.style.display = "none";
+      if (this._ticketbookObserver) { this._ticketbookObserver.disconnect(); this._ticketbookObserver = null; }
       lucide.createIcons();
       return;
     }
 
     if (loginPrompt) loginPrompt.style.display = "none";
     if (statsCard) statsCard.style.display = "";
-    if (heading) heading.style.display = "";
-    if (footer) footer.style.display = "block";
     if (categoryTabs) categoryTabs.style.display = "flex";
-    if (viewToggleBtn) viewToggleBtn.style.display = "flex";
-    if (searchToggleBtn) searchToggleBtn.style.display = "flex";
+    if (summaryEl) summaryEl.style.display = "";
+    if (actionsEl) actionsEl.style.display = "";
 
     if (!archiveContainer) return;
 
-    this.applyTicketViewMode();
     // 이전 목록의 '더 그리기' 관찰은 끊는다(탭 전환·검색·삭제로 다시 그릴 때 옛 목록에 카드가 붙지 않게).
     if (this._ticketbookObserver) { this._ticketbookObserver.disconnect(); this._ticketbookObserver = null; }
     archiveContainer.innerHTML = "";
 
-    const activeCategory = state.ticketbookCategory === "musical" ? "musical" : "baseball";
+    // 기본 탭이 아직 안 정해졌으면(공연 목록 불러오는 중) 공연장으로 먼저 그린다.
+    const activeCategory = state.ticketbookCategory === "baseball" ? "baseball" : "musical";
+    const isMusical = activeCategory === "musical";
 
-    // Keep the tab buttons' visual state in sync with activeCategory on
-    // every render, not just when switchTicketbookCategory() runs a click —
-    // otherwise a stray "active" class left over from elsewhere (e.g. an
-    // unrelated tab group sharing the same .tab-btn class) can leave both
-    // tabs unhighlighted until the user clicks one.
     if (categoryTabs) {
       categoryTabs.querySelectorAll(".tab-btn").forEach(btn => {
         btn.classList.toggle("active", btn.dataset.category === activeCategory);
       });
     }
 
-    const sourceTickets = activeCategory === "musical" ? (state.musicalTickets || []) : state.tickets;
-    let sortedTickets = [...sourceTickets].sort((a, b) => new Date(b.ins_dtm) - new Date(a.ins_dtm));
-    const total = sortedTickets.length;
-
-    // Venue-name filter for the collapsible search box (see
-    // toggleTicketSearch) — most people only register a handful of seats
-    // and never need this, but a few register far more and lose track of
-    // which ones they've already done.
-    const searchInput = document.getElementById("ticket-search-input");
-    const searchClearBtn = document.getElementById("ticket-search-clear-btn");
-    if (searchClearBtn) searchClearBtn.style.display = (searchInput && searchInput.value.length > 0) ? "flex" : "none";
-    const searchNeedle = searchInput ? searchInput.value.trim().toLowerCase() : "";
-    if (searchNeedle) {
-      sortedTickets = sortedTickets.filter(t => (t.stadiumName || "").toLowerCase().includes(searchNeedle));
-    }
-
-    // Update Stats Display
-    // Top badge shows the combined report count across both baseball and
-    // musical categories, regardless of which tab is currently active.
-    // Musical count prefers the full loaded list (accurate after visiting the
-    // 공연장 탭) and falls back to the lightweight count fetched at login.
+    // 프로필 옆 "기록 N건" — 공연+야구 합계(탭과 무관). 공연 건수는 목록을 불렀으면 그 길이, 아니면 로그인 때 센 건수.
     const musicalCount = state.musicalTickets ? state.musicalTickets.length : (state.musicalTicketCount || 0);
     const combinedTotal = (state.tickets ? state.tickets.length : 0) + musicalCount;
-    const winRateTextEl = document.getElementById("win-rate-text");
-    if (winRateTextEl) {
-      winRateTextEl.textContent = `${combinedTotal}\uD68C`;
-    }
-    
-    const summaryDescEl = document.getElementById("ticketbook-summary-desc");
-    if (summaryDescEl) {
-      summaryDescEl.textContent = `\uCD1D ${total}\uD68C \uC2DC\uC57C \uC81C\uBCF4 \uB4F1\uB85D`;
-    }
+    const totalEl = document.getElementById("mylog-total-count");
+    if (totalEl) totalEl.textContent = String(combinedTotal);
 
-    const circle = document.getElementById("win-rate-circle");
-    if (circle) {
-      circle.style.background = `radial-gradient(closest-side, var(--bg-card) 87%, transparent 88% 100%), conic-gradient(var(--accent-purple) 100%, var(--bg-input) 0)`;
-    }
-
-    const eventWidget = document.getElementById("ticketbook-event-widget");
-    if (eventWidget) {
-      const now = new Date();
-      const currentYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-      const monthlySubmissions = sortedTickets.filter(t => t.ins_dtm && t.ins_dtm.startsWith(currentYearMonth)).length;
-      
-      eventWidget.innerHTML = `
-        <div class="ticketbook-event-icon">
-          <i data-lucide="gift"></i>
-        </div>
-        <div class="ticketbook-event-content">
-          <h4>\uD83C\uDF81 \uC774\uB2EC\uC758 \uC9C1\uAD00 \uC774\uBCA4\uD2B8 \uC751\uBAA8 \uD624\uD669</h4>
-          <p>\uC774\uBC88 \uB2EC \uC2DC\uC57C \uC0AC\uC9C4 \uC81C\uBCF4 <span class="highlight">${monthlySubmissions}\uD68C</span>\uB85C \uACBD\uAE30\uAD00\uB78C\uAD8C \uCD94\uCCA8\uAD8C <span class="highlight">${monthlySubmissions}\uC7A5</span> \uC790\uB5D9 \uC801\uB9BD \uC644\uB8CC!</p>
-        </div>
-      `;
+    const sourceTickets = isMusical ? (state.musicalTickets || []) : (state.tickets || []);
+    // 공연 기록을 아직 불러오는 중이면 "기록 없음"·0을 잠깐이라도 보여 주지 않는다(다 불러오면 다시 그림).
+    if (isMusical && !state.musicalTickets) {
+      ["관람 횟수", "가본 공연장", "본 작품"].forEach((lbl, i) => {
+        const v = document.getElementById(`mylog-sum-${i}`), l = document.getElementById(`mylog-sum-${i}-lbl`);
+        if (v) v.textContent = "-";
+        if (l) l.textContent = lbl;
+      });
+      return;
     }
 
-    if (sortedTickets.length === 0) {
-      // The empty-state card looks lopsided squeezed into one cell of the
-      // 2-column album grid, so force list layout for it regardless of the
-      // user's saved view-mode preference — that preference only matters
-      // once there's an actual grid of cards to lay out.
-      archiveContainer.classList.add("view-list");
+    // 요약 3칸 — 항상 이 탭의 전체 기록 기준(검색과 무관, 관람일 없는 기록 포함).
+    const distinct = (arr) => new Set(arr.filter(v => v != null && v !== "")).size;
+    const normTitle = (s) => (s || "").replace(/\s+/g, "").toLowerCase();
+    const sums = isMusical
+      ? [
+          [sourceTickets.length, "관람 횟수"],
+          [distinct(sourceTickets.map(t => t.venueId != null ? "v" + t.venueId : t.stadiumName)), "가본 공연장"],
+          [distinct(sourceTickets.map(t => normTitle(t.title))), "본 작품"]
+        ]
+      : [
+          [sourceTickets.length, "직관 횟수"],
+          [distinct(sourceTickets.map(t => t.stadiumId != null ? "s" + t.stadiumId : t.stadiumName)), "가본 구장"],
+          [distinct(sourceTickets.map(t => t.seatId)), "가본 좌석"]
+        ];
+    sums.forEach(([val, lbl], i) => {
+      const v = document.getElementById(`mylog-sum-${i}`), l = document.getElementById(`mylog-sum-${i}-lbl`);
+      if (v) v.textContent = String(val);
+      if (l) l.textContent = lbl;
+    });
 
+    // 검색 — 공연장(구장) 이름 + 작품명(야구는 경기 팀 이름). 띄어쓰기는 무시.
+    const searchInput = document.getElementById("ticket-search-input");
+    const searchClearBtn = document.getElementById("ticket-search-clear-btn");
+    if (searchInput) searchInput.placeholder = isMusical ? "공연장·작품명으로 검색" : "구장·팀 이름으로 검색";
+    if (searchClearBtn) searchClearBtn.style.display = (searchInput && searchInput.value.length > 0) ? "flex" : "none";
+    const searchRaw = searchInput ? searchInput.value.trim() : "";
+    const searchNeedle = normTitle(searchRaw);
+    let filtered = sourceTickets;
+    if (searchNeedle) {
+      filtered = sourceTickets.filter(t => normTitle(`${t.stadiumName || ""}${t.title || ""}`).includes(searchNeedle));
+    }
+
+    if (filtered.length === 0) {
       // A search with zero matches is a different situation from having no
-      // registrations at all \u2014 showing "no registrations" plus a CTA to go
+      // registrations at all — showing "no registrations" plus a CTA to go
       // register would be misleading when the real list isn't empty.
       if (searchNeedle) {
         archiveContainer.innerHTML = `
           <div class="compare-empty" style="border-style: solid;">
             <div class="compare-empty-icon"><i data-lucide="search-x"></i></div>
-            <h3>'${this.escapeHtml(searchInput.value.trim())}'\uC640(\uACFC) \uC77C\uCE58\uD558\uB294 \uACF5\uC5F0\uC7A5\uC774 \uC5C6\uC2B5\uB2C8\uB2E4</h3>
+            <h3>'${this.escapeHtml(searchRaw)}'와(과) 일치하는 기록이 없습니다</h3>
           </div>
         `;
         lucide.createIcons();
         return;
       }
 
-      // \uD504\uB85C\uC57C\uAD6C\uC7A5\uC740 \uC544\uC9C1 \uC624\uD508 \uC804\uC774\uB77C \uD648 \uD654\uBA74 \uCE74\uD14C\uACE0\uB9AC \uCE74\uB4DC\uC640 \uB3D9\uC77C\uD558\uAC8C
-      // "\uC900\uBE44 \uC911" \uC548\uB0B4\uB85C \uB9C9\uB294\uB2E4 \u2014 \uC2E4\uC81C \uC57C\uAD6C\uC7A5 \uBAA9\uB85D\uC73C\uB85C \uB4E4\uC5B4\uAC00\uC9C0\uC9C0 \uC54A\uAC8C.
-      const emptyNavAction = activeCategory === "musical"
-        ? "app.navigateTo('venues')"
-        : "app.openBaseballFromEmptyState()";
-      const emptyLabel = activeCategory === "musical" ? "\uACF5\uC5F0\uC7A5 \uB458\uB7EC\uBCF4\uB7EC \uAC00\uAE30" : "\uC57C\uAD6C\uC7A5 \uB458\uB7EC\uBCF4\uB7EC \uAC00\uAE30";
+      // 프로야구장은 아직 오픈 전이라 홈 화면 카테고리 카드와 동일하게
+      // "준비 중" 안내로 막는다 — 실제 야구장 목록으로 들어가지지 않게.
+      const emptyNavAction = isMusical ? "app.navigateTo('venues')" : "app.openBaseballFromEmptyState()";
+      const emptyLabel = isMusical ? "공연장 둘러보러 가기" : "야구장 둘러보러 가기";
       archiveContainer.innerHTML = `
         <div class="compare-empty" style="border-style: solid;">
           <div class="compare-empty-icon">
-            <i data-lucide="${activeCategory === 'musical' ? 'drama' : 'book-open'}"></i>
+            <i data-lucide="${isMusical ? 'drama' : 'book-open'}"></i>
           </div>
-          <h3>\uB4F1\uB85D\uD558\uC2E0 \uAE30\uB85D\uC774 \uC5C6\uC2B5\uB2C8\uB2E4</h3>
-          <p>\uC0C8\uB85C\uC6B4 \uC2DC\uC57C \uC0AC\uC9C4\uACFC \uD6C4\uAE30\uB97C \uB4F1\uB85D\uD574\uC11C<br>\uB098\uB9CC\uC758 \uC2DC\uC57C \uAE30\uB85D\uC744 \uB0A8\uACA8\uBCF4\uC138\uC694</p>
+          <h3>등록하신 기록이 없습니다</h3>
+          <p>새로운 시야 사진과 후기를 등록해서<br>나만의 시야 기록을 남겨보세요</p>
           <button class="add-ticket-btn" onclick="${emptyNavAction}" style="background: rgba(168, 85, 247, 0.15); border: 1.5px solid rgba(168, 85, 247, 0.3); color: #c084fc; font-weight: 700; font-size: 0.72rem; padding: 8px 14px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; width: auto; height: auto; margin-top: 16px;">
             <i data-lucide="map-pin" style="width: 12px; height: 12px;"></i> ${emptyLabel}
           </button>
@@ -6688,20 +6745,83 @@ class SeatViewApp {
       return;
     }
 
+    // 정렬: 관람일 최신순(같은 날은 최근 등록순). 관람일 없는 기록은 맨 아래 묶음, 최근 등록순.
+    // 등록일을 관람일 대신 쓰지 않는다.
+    const insTime = (t) => (t.ins_dtm ? new Date(t.ins_dtm).getTime() : 0);
+    const dated = filtered.filter(t => t.watchedDate)
+      .sort((a, b) => (a.watchedDate < b.watchedDate ? 1 : a.watchedDate > b.watchedDate ? -1 : insTime(b) - insTime(a)));
+    const undated = filtered.filter(t => !t.watchedDate).sort((a, b) => insTime(b) - insTime(a));
+
+    // 연도 묶음 제목 + 카드를 한 줄로 펼친 목록. 제목 숫자는 (검색 결과) 전체 기준.
+    const yearCounts = {};
+    dated.forEach(t => { const y = t.watchedDate.slice(0, 4); yearCounts[y] = (yearCounts[y] || 0) + 1; });
+    const items = [];
+    let lastYear = null;
+    dated.forEach(t => {
+      const y = t.watchedDate.slice(0, 4);
+      if (y !== lastYear) { items.push({ head: `${y}년 · ${yearCounts[y]}회` }); lastYear = y; }
+      items.push({ ticket: t });
+    });
+    if (undated.length > 0) {
+      items.push({ head: `관람일 미입력 · ${undated.length}건`, hint: MYLOG_SHOW_UNDATED_HINT });
+      undated.forEach(t => items.push({ ticket: t }));
+    }
+
+    const renderHead = (item) => {
+      const el = document.createElement("div");
+      el.className = "mylog-group-head";
+      el.innerHTML = `<h3>${this.escapeHtml(item.head)}</h3>${item.hint ? `<p>카드를 눌러 관람일을 넣으면 연도별로 정리돼요</p>` : ""}`;
+      archiveContainer.insertBefore(el, sentinel.parentNode === archiveContainer ? sentinel : null);
+    };
+
+    const renderCard = (ticket) => {
+      const card = document.createElement("div");
+      card.className = "mylog-card";
+      const photoCount = Array.isArray(ticket.images) ? ticket.images.length : 0;
+      const dateText = ticket.watchedDate ? this.formatMyRecordDate(ticket.watchedDate) : "";
+      const place = ticket.title
+        ? `${ticket.stadiumName || ""} · ${ticket.blockName || ""} ${ticket.seatName || ""}`
+        : `${ticket.blockName || ""} ${ticket.seatName || ""}`;  // 제목이 이미 공연장(구장) 이름이면 반복하지 않음
+      const verified = ticket.isTicketVerified ? `<span class="mylog-verified">✓ 인증됨</span>` : "";
+      card.innerHTML = `
+        <div class="mylog-thumb">
+          ${ticket.image
+            ? `<img src="${this.escapeHtml(ticket.image)}" alt="내가 찍은 시야 사진" loading="lazy" decoding="async">`
+            : `<i data-lucide="image-off"></i>`}
+          ${photoCount > 1 ? `<span class="mylog-thumb-count"><i data-lucide="images"></i> ${photoCount}</span>` : ""}
+        </div>
+        <div class="mylog-info">
+          ${(dateText || verified) ? `<div class="mylog-date">${dateText ? `<span>${dateText}</span>` : ""}${verified}</div>` : ""}
+          <div class="mylog-title">${this.escapeHtml(ticket.title || ticket.stadiumName || "")}</div>
+          <div class="mylog-place">${this.escapeHtml(place.trim())}</div>
+          ${typeof ticket.rating === "number" ? `<div class="mylog-rating">시야 <span class="mylog-star">★</span>${ticket.rating}</div>` : ""}
+        </div>
+      `;
+      if (ticket.seatId) {
+        card.setAttribute("role", "button");
+        card.tabIndex = 0;
+        const open = () => this.openSeatDetail(ticket.seatId, { ownReviewsOnly: true, category: activeCategory, reviewId: ticket.id });
+        card.onclick = open;
+        card.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } };
+      }
+      archiveContainer.insertBefore(card, sentinel.parentNode === archiveContainer ? sentinel : null);
+    };
+
     // 2026-12-14: 후기를 수백 건 올린 계정은 카드(사진 포함)를 한 번에 다 그리느라 느렸다.
-    // DB 조회는 그대로 한 번에(글자 정보라 가볍고, 위 공연장 이름 검색·전체 건수가 전체 목록 기준이어야 함),
-    // 카드는 처음 TICKETBOOK_PAGE개만 그리고 목록 끝에 닿으면 TICKETBOOK_PAGE개씩 더 그린다.
-    // 사진은 loading="lazy"라 화면 가까이 온 카드의 사진만 내려받는다.
+    // 카드는 처음 TICKETBOOK_PAGE개만 그리고 목록 끝에 닿으면 TICKETBOOK_PAGE개씩 더 그린다(묶음 제목은 개수에 안 셈).
     const TICKETBOOK_PAGE = 20;
-    let renderedCount = 0;
+    let pos = 0;
     const sentinel = document.createElement("div");
     sentinel.className = "ticketbook-more-sentinel";
-    sentinel.style.cssText = "grid-column: 1 / -1; height: 1px;";
+    sentinel.style.cssText = "height: 1px;";
     const renderNextPage = () => {
-      const next = sortedTickets.slice(renderedCount, renderedCount + TICKETBOOK_PAGE);
-      next.forEach(renderCard);
-      renderedCount += next.length;
-      if (renderedCount < sortedTickets.length) archiveContainer.appendChild(sentinel);  // 항상 맨 끝에 오게 다시 붙임
+      let cards = 0;
+      while (pos < items.length && cards < TICKETBOOK_PAGE) {
+        const it = items[pos++];
+        if (it.head) renderHead(it); else { renderCard(it.ticket); cards++; }
+      }
+      // 다음 묶음 제목만 남아 끝나 보이지 않게, 남은 제목은 바로 이어지는 카드와 같이 그린다
+      if (pos < items.length) archiveContainer.appendChild(sentinel);  // 항상 맨 끝에 오게 다시 붙임
       else {
         sentinel.remove();
         if (this._ticketbookObserver) { this._ticketbookObserver.disconnect(); this._ticketbookObserver = null; }
@@ -6709,50 +6829,91 @@ class SeatViewApp {
       lucide.createIcons();
     };
 
-    const renderCard = (ticket) => {
-      const card = document.createElement("div");
-      card.className = "ticket-card";
-      card.style.cursor = "pointer";
-
-      const photoCount = Array.isArray(ticket.images) ? ticket.images.length : 0;
-
-      card.innerHTML = `
-        <div class="ticket-img-header">
-          <img src="${ticket.image}" alt="\uAD00\uC804 \uC2DC\uC57C \uC0AC\uC9C4" loading="lazy" decoding="async">
-          ${ticket.isTicketVerified ? `<span style="position: absolute; top: 8px; left: 8px; background: rgba(5, 150, 105, 0.9); color: #fff; font-size: 0.6rem; font-weight: 700; padding: 2px 7px; border-radius: 20px;">\u2713 \uC778\uC99D\uB428</span>` : ""}
-          ${photoCount > 1 ? `<span style="position: absolute; bottom: 8px; right: 8px; background: rgba(0,0,0,0.6); color: #fff; font-size: 0.65rem; font-weight: 700; padding: 2px 8px; border-radius: 20px; display: flex; align-items: center; gap: 3px;"><i data-lucide="images" style="width: 11px; height: 11px;"></i> ${photoCount}</span>` : ""}
-        </div>
-        <div class="ticket-body">
-          <div class="ticket-meta-info" style="display: flex; align-items: baseline; justify-content: space-between; gap: 4px;">
-            <span class="ticket-stadium-name">${ticket.stadiumName}</span>
-            <span class="ticket-date">${ticket.ins_dtm ? new Date(ticket.ins_dtm).toISOString().split('T')[0].slice(2).replace(/-/g, '.') : ''}</span>
-          </div>
-          <h4 class="ticket-seat-info">${ticket.blockName} ${ticket.seatName}</h4>
-          <p class="ticket-comment-preview">${ticket.comment ? this.escapeHtml(ticket.comment) : "\uB4F1\uB85D\uB41C \uAD00\uB78C\uD3C9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4."}</p>
-        </div>
-      `;
-      if (ticket.seatId) {
-        card.onclick = () => this.openSeatDetail(ticket.seatId, { ownReviewsOnly: true, category: activeCategory, reviewId: ticket.id });
-      }
-      archiveContainer.insertBefore(card, sentinel.parentNode === archiveContainer ? sentinel : null);
-    };
-
     renderNextPage();
-    if (renderedCount < sortedTickets.length && "IntersectionObserver" in window) {
+    if (pos < items.length && "IntersectionObserver" in window) {
       const observer = new IntersectionObserver((entries) => {
         if (!entries.some(e => e.isIntersecting)) return;
         // 한 번에 그린 카드가 적어 끝 표시가 계속 화면 안에 있으면 '변화'가 없어 다음 알림이 안 온다 →
         // 관찰을 껐다 다시 켜서 그 자리에서 다시 확인하게 한다.
         observer.unobserve(sentinel);
         renderNextPage();
-        if (renderedCount < sortedTickets.length) observer.observe(sentinel);
+        if (pos < items.length) observer.observe(sentinel);
       }, { rootMargin: "600px 0px" });
       this._ticketbookObserver = observer;  // 끝에 닿기 조금 전에 미리 그려서 스크롤이 끊기지 않게
       this._ticketbookObserver.observe(sentinel);
-    } else if (renderedCount < sortedTickets.length) {
+    } else {
       // IntersectionObserver가 없는 아주 오래된 브라우저: 예전처럼 전부 그린다.
-      while (renderedCount < sortedTickets.length) renderNextPage();
+      while (pos < items.length) renderNextPage();
     }
+  }
+
+  // 마이기록 '시야 기록 추가'(2027-01): 이 탭에서 최근 간 곳(관람일, 없으면 등록일 기준) 최대 4곳을 보여 준다.
+  // 지금 열려 있는 곳만(공연장: 준비중 제외 / 야구장: 고척·수원). 보여 줄 곳이 없으면 바로 목록으로.
+  openAddRecordPicker() {
+    const cat = state.ticketbookCategory === "baseball" ? "baseball" : "musical";
+    const src = cat === "musical" ? (state.musicalTickets || []) : (state.tickets || []);
+    const when = (t) => (t.watchedDate ? new Date(t.watchedDate + "T00:00:00").getTime() : (t.ins_dtm ? new Date(t.ins_dtm).getTime() : 0));
+    const slugByDbId = {};
+    Object.entries(BASEBALL_DB_ID_MAP).forEach(([slug, id]) => { slugByDbId[id] = slug; });
+    const places = [];
+    const seen = new Set();
+    [...src].sort((a, b) => when(b) - when(a)).forEach(t => {
+      if (places.length >= 4) return;
+      if (cat === "musical") {
+        const v = t.venueId != null ? VENUES_DB.find(x => String(x.id) === String(t.venueId)) : null;
+        if (!v || v.status === "preparing" || seen.has(v.id)) return;
+        seen.add(v.id);
+        places.push({ id: String(v.id), name: displayVenueName(v.name) });
+      } else {
+        const slug = t.stadiumId != null ? slugByDbId[t.stadiumId] : null;
+        const st = slug ? STADIUMS_DB.find(x => x.id === slug) : null;
+        if (!st || st.status === "preparing" || !SEAT_URL_STADIUMS.includes(slug) || seen.has(slug)) return;
+        seen.add(slug);
+        places.push({ id: slug, name: st.name });
+      }
+    });
+    this._addRecordPickerCategory = cat;
+    if (places.length === 0) {
+      svTrack("mylog_add_pick", { category: cat, choice: "list_direct" });
+      this.goToAddRecordList(cat);
+      return;
+    }
+    const list = document.getElementById("add-record-picker-list");
+    if (list) {
+      list.innerHTML = places.map(p => `
+        <button type="button" class="mylog-picker-item" data-id="${this.escapeHtml(p.id)}">
+          <i data-lucide="${cat === "musical" ? "drama" : "map-pin"}"></i>
+          <span>${this.escapeHtml(p.name)}</span>
+          <i data-lucide="chevron-right" class="mylog-picker-arrow"></i>
+        </button>`).join("");
+      list.querySelectorAll(".mylog-picker-item").forEach(btn => {
+        btn.onclick = () => this.pickAddRecordPlace(btn.dataset.id);
+      });
+    }
+    const otherLabel = document.getElementById("add-record-picker-other-label");
+    if (otherLabel) otherLabel.textContent = cat === "musical" ? "다른 공연장 찾기" : "다른 구장 찾기";
+    this.openModal("modal-add-record-picker");
+    lucide.createIcons();
+  }
+
+  pickAddRecordPlace(id) {
+    const cat = this._addRecordPickerCategory || "musical";
+    this.closeModal("modal-add-record-picker");
+    svTrack("mylog_add_pick", { category: cat, choice: "recent", place_id: String(id) });
+    if (cat === "musical") this.loadVenueDetail(id);
+    else this.openStadiumMapLab(id);
+  }
+
+  pickAddRecordOther() {
+    const cat = this._addRecordPickerCategory || "musical";
+    this.closeModal("modal-add-record-picker");
+    svTrack("mylog_add_pick", { category: cat, choice: "other" });
+    this.goToAddRecordList(cat);
+  }
+
+  goToAddRecordList(cat) {
+    if (cat === "musical") this.navigateTo("venues");
+    else this.openBaseballFromEmptyState();
   }
 
   // "맨 위로" 플로팅 버튼 클릭 핸들러 — 실제 스크롤러가 window든
@@ -6829,29 +6990,6 @@ class SeatViewApp {
       // silently filtered with no visible input to explain why.
       input.value = "";
       this.renderTicketbook();
-    }
-  }
-
-  // Shopping-mall-style 1열/2열 toggle for the ticketbook grid. Defaults to
-  // 2 columns; the choice is remembered in localStorage across visits.
-  toggleTicketViewMode() {
-    const current = localStorage.getItem("seatview_ticket_view") || "2col";
-    const next = current === "2col" ? "1col" : "2col";
-    localStorage.setItem("seatview_ticket_view", next);
-    this.applyTicketViewMode();
-  }
-
-  applyTicketViewMode() {
-    const mode = localStorage.getItem("seatview_ticket_view") || "2col";
-    const container = document.getElementById("tickets-archive-container");
-    const btn = document.getElementById("btn-ticket-view-toggle");
-    if (container) container.classList.toggle("view-list", mode === "1col");
-    if (btn) {
-      // Icon shown is the mode a tap would switch TO.
-      btn.innerHTML = mode === "2col"
-        ? '<i data-lucide="list" style="width: 16px; height: 16px;"></i>'
-        : '<i data-lucide="layout-grid" style="width: 16px; height: 16px;"></i>';
-      if (window.lucide) lucide.createIcons();
     }
   }
 
