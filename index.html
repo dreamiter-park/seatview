@@ -99,7 +99,7 @@
        (고정한 파일은 기존 @latest와 바이트 단위로 동일 — 동작 변화 없음. 버전을 올릴 땐 해시도 같이 갱신) -->
   <script src="https://unpkg.com/lucide@1.47.0/dist/umd/lucide.min.js" integrity="sha384-v15JX+vZHMR3T6LQR9N6e6wIKrKOdNTbdj8j+e5irqq3L9gCauJz2vGlUzomWyUp" crossorigin="anonymous"></script>
   <!-- Custom Styling -->
-  <link rel="stylesheet" href="/style_v6.css?v=6.62">
+  <link rel="stylesheet" href="/style_v6.css?v=6.64">
   <link rel="stylesheet" href="/map_style.css?v=2.2">
 </head>
 <body>
@@ -157,12 +157,30 @@
             <p class="hero-desc">유저들이 직접 등록한 생생한 좌석 시야와 꿀팁을 지금 바로 확인해 보세요.</p>
           </div>
 
-          <!-- Category Selection -->
-          <div class="section-container">
-            <h2 class="section-title">카테고리 선택</h2>
-            <div class="category-grid" id="category-grid-container">
-              <!-- Dynamically populated by loadCategories() — left empty so
-                   there's nothing stale to flash before the real data loads -->
+          <!-- 홈 개편(2027-01): 통합 검색 + 지금 인기 공연 / 새로 올라온 시야 / 개막 예정.
+               영역 안의 글자는 모두 스크립트(app_v6.js의 initHome)가 채운다 — 검색봇이 읽는
+               원본 HTML의 글자(제목·소개 문구 등)는 그대로 두기 위해서. 빈 칸은 자리만 잡아 둔다. -->
+          <div class="search-bar-container home-search-box">
+            <i data-lucide="search" class="search-icon"></i>
+            <input type="text" id="home-search-input" placeholder="공연장·구장 또는 공연명 검색" aria-label="공연장·구장 또는 공연명 검색" autocomplete="off">
+            <button type="button" id="home-search-clear-btn" onclick="app.clearSearchInput('home-search-input', () => app.renderHomeSearch(''))" aria-label="검색어 지우기" style="display: none; background: none; border: none; padding: 4px; margin-left: 6px; color: var(--text-muted); cursor: pointer; flex-shrink: 0;">
+              <i data-lucide="x-circle" style="width: 16px; height: 16px; display: block;"></i>
+            </button>
+          </div>
+          <div class="home-search-results" id="home-search-results" style="display: none;"></div>
+
+          <div id="home-sections">
+            <div class="section-container home-block home-skel home-skel-rank" id="home-rank"></div>
+            <div class="section-container home-block home-skel home-skel-fresh" id="home-fresh"></div>
+            <div class="section-container home-block home-skel home-skel-upcoming" id="home-upcoming"></div>
+
+            <!-- Category Selection (홈 개편 때 맨 아래로 이동 — 내용은 그대로) -->
+            <div class="section-container home-category-section">
+              <h2 class="section-title">카테고리 선택</h2>
+              <div class="category-grid" id="category-grid-container">
+                <!-- Dynamically populated by loadCategories() — left empty so
+                     there's nothing stale to flash before the real data loads -->
+              </div>
             </div>
           </div>
 
@@ -350,6 +368,9 @@
               <i data-lucide="x-circle" style="width: 16px; height: 16px; display: block;"></i>
             </button>
           </div>
+
+          <!-- 개막 예정 전체 보기 버튼(홈 개편 2027-01) — 글자는 스크립트가 채운다 -->
+          <div id="venues-upcoming-link"></div>
 
           <div class="venue-list-toolbar">
             <span class="venue-list-count" id="venue-list-count">총 0개</span>
@@ -623,6 +644,11 @@
         <section id="view-notice" class="view">
           <h2 class="notice-page-title">공지사항</h2>
           <div class="notice-list" id="notice-list-container"></div>
+        </section>
+
+        <!-- 개막 예정 전체 목록(홈 개편 2027-01) — 제목·목록 모두 스크립트가 채운다 -->
+        <section id="view-upcoming" class="view">
+          <div id="upcoming-list-container"></div>
         </section>
 
         <!-- [랭킹 보류] 아직 공개하지 않음 - 다시 열 때 이 주석을 풀기
@@ -1308,7 +1334,7 @@
   <!-- Supabase JS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0" integrity="sha384-JBR+x8blGwjDRO63aHCGiZMD4VNiTR4ZUGA+N6ZKLf3zNt1fK8IBpcgPaMrxqWBp" crossorigin="anonymous"></script>
   <script src="/stadiums/jamsil.js?v=4.5"></script>
-  <script src="/app_v6.js?v=10.78"></script>
+  <script src="/app_v6.js?v=10.79"></script>
 
   <!-- Kakao AdFit -->
   <script type="text/javascript" src="//t1.kakaocdn.net/kas/static/ba.min.js" async></script>

@@ -681,14 +681,14 @@ class SeatViewApp {
 
     // Populate Dynamic DOM Elements
     this.renderStadiumList();
-    this.loadStadiums().then(() => {
+    this._stadiumsReady = this.loadStadiums().then(() => {
       this.renderStadiumList();
       this.checkUserSession();
       if (this._deepLinkStadium) this.openStadiumDeepLink(this._deepLinkStadium);
       // 구장 카드 오른쪽 아래 시야 숫자 — 목록을 먼저 그린 뒤 따로 세서, 다 세면 보고 있는 목록만 다시 그린다.
       this.loadStadiumPhotoCounts().then(() => this.refreshVisibleStadiumList());
     });
-    this.loadVenues().then(() => {
+    this._venuesReady = this.loadVenues().then(() => {
       this.renderVenueList();
       // Deep-link support for shareVenue()'s links (?venue=<id>), and for
       // the /venue/:id URLs the venue-page Netlify function serves for
@@ -758,6 +758,9 @@ class SeatViewApp {
       this.renderVenueList();
     });
     this.loadCategories();
+    // 홈 개편(2027-01): 검색·인기 공연·새 시야·개막 예정. 공연장·좌석·구장 링크(/venue, /seat, /stadium)로
+    // 들어온 경우엔 홈을 열 때 불러온다 — 그 페이지(검색봇이 읽는 화면)에 숨은 홈 글자가 섞이지 않게 하고 조회도 아낀다.
+    if (!deepLinkVenueId && !deepLinkSeatId && !this._deepLinkStadium) this.initHome();
     this.updateCompareBadge();
 
     // The one-shot checkUserSession() above can race the OAuth redirect's
@@ -1477,6 +1480,10 @@ class SeatViewApp {
     } else if (viewId === "stadiums" && previousView !== "stadium-detail") {
       const input = document.getElementById("stadium-search-input");
       if (input) input.value = "";
+    } else if (viewId === "main" && !["venue-detail", "stadium-map", "stadium-detail"].includes(previousView)) {
+      // 홈 통합 검색(2027-01)도 같은 규칙: 검색 결과로 들어간 공연장·구장 화면에서 돌아올 때만 검색어 유지.
+      const input = document.getElementById("home-search-input");
+      if (input && input.value) { input.value = ""; this.renderHomeSearch(""); }
     }
 
     // Track the app-internal back stack for handleHeaderBack() — only for
@@ -1587,6 +1594,8 @@ class SeatViewApp {
       document.title = "마이기록 | 잘보여유";
     } else if (viewId === "notice") {
       document.title = "공지사항 | 잘보여유";
+    } else if (viewId === "upcoming") {
+      document.title = "개막 예정 공연 | 잘보여유";
     // [랭킹 보류] } else if (viewId === "ranking") {
     // [랭킹 보류]   document.title = "이번 달 랭킹 | 잘보여유";
     } else {
@@ -1600,6 +1609,9 @@ class SeatViewApp {
       this.renderCompareView();
     } else if (viewId === "notice") {
       this.renderNoticeView();
+    } else if (viewId === "upcoming") {
+      this.initHome();
+      this.renderUpcomingView();
     // [랭킹 보류] } else if (viewId === "ranking") {
     // [랭킹 보류]   this.renderRankingView();
     } else if (viewId === "stadiums") {
@@ -1620,6 +1632,11 @@ class SeatViewApp {
     } else if (viewId === "venue-detail" && state.selectedVenueFloor) {
       this.renderVenueFloorGrid(state.selectedVenueFloor);
     }
+
+    // 홈·공연장 목록으로 처음 오면 홈 데이터를 불러온다(링크로 바로 들어온 경우 대비, 이미 불러왔으면 그대로).
+    if (viewId === "main" || viewId === "venues") this.initHome();
+    // 홈 '새로 올라온 시야' 자동 넘김은 홈에 있을 때만 돈다(다른 화면이면 다음 넘김을 걸지 않음).
+    this.scheduleHomeFresh();
 
     // Scroll to top of app content — .app-content is the scroller on desktop
     // (boxed phone preview), but real mobile now scrolls the actual page.
@@ -9671,6 +9688,619 @@ class SeatViewApp {
     script.src = "//t1.kakaocdn.net/kas/static/ba.min.js";
     script.async = true;
     document.body.appendChild(script);
+  }
+
+  // ===================================================================
+  // 홈 개편(2027-01): 통합 검색 · 지금 인기 공연(KOPIS) · 새로 올라온 시야 · 개막 예정
+  // - 데이터는 사이트를 연 뒤 한 번만 받아 this._home 에 기억한다(다른 화면에 갔다 와도 다시 받지 않음).
+  // - KOPIS 인증키는 여기서 쓰지 않는다. 서버(Supabase 함수 kopis-daily)가 매일 저장한 순위만 읽는다.
+  // - 영역 안의 글자는 전부 여기서 그린다(원본 HTML의 검색용 글자는 그대로 두기 위해).
+  // - 숨김 공연장·준비 중 공연장, 닫힌 구장은 어디에도 넣지 않는다.
+  // ===================================================================
+  initHome() {
+    if (this._home) return;
+    this._home = {
+      venues: [], venueById: new Map(), shows: [],
+      rank: null, rankGenre: "musical", rankRevealed: false,
+      fresh: [], freshPos: 0, freshPaused: false, freshInView: false
+    };
+    const input = document.getElementById("home-search-input");
+    if (input) {
+      let gaTimer = null;
+      input.addEventListener("input", () => {
+        this.renderHomeSearch(input.value);
+        // 타이핑이 멈춘 뒤 1.5초에 한 번만 검색어를 보낸다(공연장 목록 검색과 같은 방식).
+        clearTimeout(gaTimer);
+        const term = input.value.trim();
+        if (term.length >= 2) gaTimer = setTimeout(() => svTrack("search", { search_term: term.slice(0, 30), search_area: "home" }), 1500);
+      });
+    }
+    this.paintHomeSkeletons();
+    if (!supabaseClient) {
+      ["home-rank", "home-fresh", "home-upcoming"].forEach(id => this.hideHomeBlock(id));
+      return;
+    }
+    document.addEventListener("visibilitychange", () => this.scheduleHomeFresh());
+
+    this._homeBasicsReady = this.loadHomeBasics();
+    this._homeBasicsReady.then(() => {
+      this.renderHomeUpcoming();
+      this.renderVenuesUpcomingLink();
+      if (state.currentView === "upcoming") this.renderUpcomingView();
+      if (input && input.value.trim()) this.renderHomeSearch(input.value);
+    });
+    this._homeBasicsReady.then(() => this.loadHomeRank()).then(() => this.renderHomeRank());
+    Promise.all([this._homeBasicsReady, this._stadiumsReady]).then(() => {
+      if (input && input.value.trim()) this.renderHomeSearch(input.value); // 구장 이름 검색은 구장 목록이 온 뒤
+      return this.loadHomeFresh();
+    }).then(() => this.renderHomeFresh());
+  }
+
+  // 데이터가 오기 전에 실제 모양과 같은 높이의 빈 틀을 먼저 그려 둔다(화면 출렁임 방지).
+  paintHomeSkeletons() {
+    const head = `<div class="home-block-head"><span class="home-skel-bar" style="width: 110px;"></span></div>`;
+    const rows = (n) => `<ul class="home-list">${Array.from({ length: n }, () => `<li><div class="home-row home-row-skel"></div></li>`).join("")}</ul>`;
+    const rank = document.getElementById("home-rank");
+    if (rank) rank.innerHTML = head + rows(5) + `<p class="home-source">&nbsp;</p>`;
+    const fresh = document.getElementById("home-fresh");
+    if (fresh) fresh.innerHTML = head + `<div class="home-fresh-grid">${Array.from({ length: 4 }, () => `<div class="home-fresh-card home-fresh-skel"><span class="home-fresh-photo"></span><span class="home-fresh-text"><span class="home-fresh-place">&nbsp;</span><span class="home-fresh-seat">&nbsp;</span></span></div>`).join("")}</div>`;
+    const up = document.getElementById("home-upcoming");
+    if (up) up.innerHTML = head + rows(3);
+  }
+
+  hideHomeBlock(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.innerHTML = "";
+    el.style.display = "none";
+  }
+
+  // 공연장(보이는 것만, 준비 중 제외) + 아직 안 끝난 공연(공연 중·개막 예정). 검색·개막 예정·순위 연결에 같이 쓴다.
+  async loadHomeBasics() {
+    const H = this._home;
+    const today = kstTodayYmd();
+    try {
+      const [vRes, sRes] = await Promise.all([
+        supabaseClient.from("venues").select("id, name, status, location_district").eq("is_visible", true),
+        supabaseClient.from("musical_shows").select("id, venue_id, show_name, run_start, run_end")
+          .or(`run_end.is.null,run_end.gte.${today}`)
+          .order("run_start", { ascending: true })
+      ]);
+      H.venues = (vRes.data || [])
+        .filter(v => (v.status || "open") !== "preparing")
+        .map(v => ({ id: v.id, name: displayVenueName(v.name), district: v.location_district || "" }));
+      H.venueById = new Map(H.venues.map(v => [String(v.id), v]));
+      H.shows = (sRes.data || []).filter(s => s.show_name && H.venueById.has(String(s.venue_id)));
+    } catch (e) {
+      console.warn("홈 기본 데이터 로딩 실패:", e);
+    }
+  }
+
+  // ---------- 통합 검색 ----------
+  homeSearchNorm(s) {
+    return String(s || "").toLowerCase().replace(/_/g, " ").replace(/\s+/g, "");
+  }
+
+  homeOpenStadiums() {
+    return (typeof STADIUMS_DB !== "undefined" ? STADIUMS_DB : [])
+      .filter(st => st && SEAT_URL_STADIUMS.includes(st.id) && st.status !== "preparing");
+  }
+
+  renderHomeSearch(text) {
+    const H = this._home;
+    const q = String(text || "").trim();
+    const clearBtn = document.getElementById("home-search-clear-btn");
+    if (clearBtn) clearBtn.style.display = String(text || "").length > 0 ? "flex" : "none";
+    const resEl = document.getElementById("home-search-results");
+    const secEl = document.getElementById("home-sections");
+    if (!resEl || !secEl || !H) return;
+    if (!q) {
+      resEl.style.display = "none";
+      resEl.innerHTML = "";
+      secEl.style.display = "";
+      this.scheduleHomeFresh();
+      return;
+    }
+    secEl.style.display = "none";
+    resEl.style.display = "";
+    this.scheduleHomeFresh(); // 검색 중에는 새 시야 넘김을 멈춘다
+
+    const needle = this.homeSearchNorm(q);
+    const today = kstTodayYmd();
+    const showsByVenue = {};
+    H.shows.forEach(s => { (showsByVenue[s.venue_id] = showsByVenue[s.venue_id] || []).push(s); });
+    const results = [];
+    H.venues.forEach(v => {
+      const nameHit = this.homeSearchNorm(v.name).includes(needle);
+      const showHits = (showsByVenue[v.id] || []).filter(s => this.homeSearchNorm(s.show_name).includes(needle));
+      if (!nameHit && showHits.length === 0) return;
+      let meta = v.district;
+      if (showHits.length > 0) {
+        const s = showHits[0];
+        const upcoming = s.run_start && s.run_start > today;
+        meta = s.show_name + (upcoming ? ` · ${this.homeMonthDay(s.run_start)} 개막` : " · 공연 중")
+          + (showHits.length > 1 ? ` 외 ${showHits.length - 1}` : "");
+      }
+      results.push({ type: "venue", id: String(v.id), name: v.name, meta, score: nameHit ? 0 : 1 });
+    });
+    this.homeOpenStadiums().forEach(st => {
+      if (this.homeSearchNorm(st.name).includes(needle)) {
+        results.push({ type: "stadium", id: st.id, name: st.name, meta: "야구장", score: 0 });
+      }
+    });
+    results.sort((a, b) => (a.score - b.score) || a.name.localeCompare(b.name, "ko"));
+
+    if (results.length === 0) {
+      resEl.innerHTML = H.venues.length === 0
+        ? `<div class="home-search-empty">불러오는 중...</div>`
+        : `<div class="home-search-empty">일치하는 곳이 없어요</div>`;
+      return;
+    }
+    resEl.innerHTML = results.slice(0, 40).map(r => `
+      <button type="button" class="home-row" data-type="${r.type}" data-id="${this.escapeHtml(r.id)}">
+        <i data-lucide="${r.type === "venue" ? "drama" : "map-pin"}" class="home-row-icon"></i>
+        <span class="home-row-body">
+          <span class="home-row-title">${this.escapeHtml(r.name)}</span>
+          ${r.meta ? `<span class="home-row-meta">${this.escapeHtml(r.meta)}</span>` : ""}
+        </span>
+        <i data-lucide="chevron-right" class="home-row-arrow"></i>
+      </button>`).join("");
+    resEl.querySelectorAll("button.home-row").forEach(btn => {
+      btn.onclick = () => {
+        svTrack("home_click", { home_area: "search", target_type: btn.dataset.type, target_id: btn.dataset.id });
+        if (btn.dataset.type === "venue") this.homeOpenVenue(btn.dataset.id);
+        else this.openStadiumMapLab(btn.dataset.id);
+      };
+    });
+    lucide.createIcons();
+  }
+
+  async homeOpenVenue(venueId) {
+    if (this._venuesReady) await this._venuesReady;
+    this.loadVenueDetail(venueId);
+  }
+
+  homeMonthDay(ymd) {
+    const [, m, d] = String(ymd).split("-");
+    return `${parseInt(m, 10)}월 ${parseInt(d, 10)}일`;
+  }
+
+  // ---------- 지금 인기 공연 (KOPIS 예매 순위, 1~5위) ----------
+  // 표시 이름: 우리 공연 목록과 연결된 공연은 우리 작품명, 아니면 KOPIS 이름에서 [지역] 표시만 뺀 것.
+  // 누를 수 있는 칸: 우리 공연장(보이는 것)에서 하는 공연만. 나머지는 순위 그대로 두고 흐리게(누를 수 없음).
+  // 순위 변동: 바로 전날 순위와 비교(▲n / ▼n / - / NEW). 전날 데이터가 없으면 표시하지 않는다.
+  homeKopisName(name) {
+    return String(name || "").replace(/\s*\[[^\]]*\]\s*/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  async loadHomeRank() {
+    const H = this._home;
+    try {
+      const { data: latest, error } = await supabaseClient.from("kopis_boxoffice")
+        .select("rank_date").order("rank_date", { ascending: false }).limit(1);
+      if (error || !latest || latest.length === 0) return;
+      const date = latest[0].rank_date;
+      const prevDate = new Date(Date.parse(date + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+      const [curRes, prevRes] = await Promise.all([
+        supabaseClient.from("kopis_boxoffice").select("genre, rank, kopis_show_id, show_name, hall_name, kopis_hall_id")
+          .eq("rank_date", date).lte("rank", 5).order("rank", { ascending: true }),
+        supabaseClient.from("kopis_boxoffice").select("genre, rank, kopis_show_id").eq("rank_date", prevDate)
+      ]);
+      const cur = curRes.data || [];
+      if (cur.length === 0) return;
+      const showIds = [...new Set(cur.map(r => r.kopis_show_id).filter(Boolean))];
+      const hallIds = [...new Set(cur.map(r => r.kopis_hall_id).filter(Boolean))];
+      const [smRes, vmRes] = await Promise.all([
+        showIds.length ? supabaseClient.from("kopis_show_map").select("musical_show_id, kopis_show_id").in("kopis_show_id", showIds) : Promise.resolve({ data: [] }),
+        hallIds.length ? supabaseClient.from("kopis_venue_map").select("venue_id, kopis_hall_id").in("kopis_hall_id", hallIds) : Promise.resolve({ data: [] })
+      ]);
+      const ourShowIds = [...new Set((smRes.data || []).map(m => m.musical_show_id))];
+      const msRes = ourShowIds.length
+        ? await supabaseClient.from("musical_shows").select("id, venue_id, show_name").in("id", ourShowIds)
+        : { data: [] };
+      const ourShowById = {};
+      (msRes.data || []).forEach(s => { ourShowById[s.id] = s; });
+      // KOPIS 공연 → 우리 공연(보이는 공연장에서 하는 것만)
+      const ourShowByKopis = {};
+      (smRes.data || []).forEach(m => {
+        const s = ourShowById[m.musical_show_id];
+        if (s && H.venueById.has(String(s.venue_id)) && !ourShowByKopis[m.kopis_show_id]) ourShowByKopis[m.kopis_show_id] = s;
+      });
+      // 공연 연결이 안 됐어도 KOPIS 공연장이 우리 공연장이면 그 공연장으로 보낸다.
+      const venueByHall = {};
+      (vmRes.data || []).forEach(m => {
+        const v = H.venueById.get(String(m.venue_id));
+        if (v && !venueByHall[m.kopis_hall_id]) venueByHall[m.kopis_hall_id] = v;
+      });
+      const prevByGenre = { musical: null, play: null };
+      (prevRes.data || []).forEach(r => {
+        if (!(r.genre in prevByGenre)) return;
+        (prevByGenre[r.genre] = prevByGenre[r.genre] || new Map()).set(r.kopis_show_id, r.rank);
+      });
+      const items = { musical: [], play: [] };
+      cur.forEach(r => {
+        if (!items[r.genre]) return;
+        const ours = ourShowByKopis[r.kopis_show_id] || null;
+        const venue = ours ? H.venueById.get(String(ours.venue_id)) : (venueByHall[r.kopis_hall_id] || null);
+        const prev = prevByGenre[r.genre];
+        let change = null;
+        if (prev) {
+          if (!prev.has(r.kopis_show_id)) change = "new";
+          else change = prev.get(r.kopis_show_id) - r.rank;
+        }
+        items[r.genre].push({
+          rank: Number(r.rank),
+          name: ours ? ours.show_name : this.homeKopisName(r.show_name),
+          venueName: venue ? venue.name : this.homeKopisName(r.hall_name),
+          venueId: venue ? String(venue.id) : null,
+          change
+        });
+      });
+      H.rank = { date, items };
+    } catch (e) {
+      console.warn("인기 공연 로딩 실패:", e);
+    }
+  }
+
+  renderHomeRank() {
+    const H = this._home;
+    const box = document.getElementById("home-rank");
+    if (!box) return;
+    const R = H.rank;
+    if (!R || (R.items.musical.length === 0 && R.items.play.length === 0)) { this.hideHomeBlock("home-rank"); return; }
+    box.classList.remove("home-skel");
+    box.innerHTML = `
+      <div class="home-block-head">
+        <div class="home-block-title">
+          <span class="section-title">지금 인기 공연</span>
+          <span class="home-block-sub">${this.homeMonthDay(R.date)} 기준</span>
+        </div>
+        <div class="home-genre-tabs" role="radiogroup" aria-label="장르 선택">
+          <button type="button" class="home-genre-btn" role="radio" data-genre="musical">뮤지컬</button>
+          <button type="button" class="home-genre-btn" role="radio" data-genre="play">연극</button>
+        </div>
+      </div>
+      <ol class="home-list" id="home-rank-list"></ol>
+      <p class="home-source">출처: 공연예술통합전산망</p>`;
+    box.querySelectorAll(".home-genre-btn").forEach(btn => {
+      btn.onclick = () => {
+        if (H.rankGenre === btn.dataset.genre) return;
+        H.rankGenre = btn.dataset.genre;
+        svTrack("home_rank_genre", { genre: H.rankGenre });
+        this.renderHomeRankList();
+      };
+    });
+    this.renderHomeRankList();
+    // 1→5위가 차례로 나타나는 효과 — 처음 화면에 보일 때 한 번만('동작 줄이기' 설정이면 CSS에서 꺼짐).
+    const list = document.getElementById("home-rank-list");
+    if (list && !H.rankRevealed && "IntersectionObserver" in window) {
+      const io = new IntersectionObserver((entries) => {
+        if (!entries.some(en => en.isIntersecting)) return;
+        io.disconnect();
+        H.rankRevealed = true;
+        const el = document.getElementById("home-rank-list");
+        if (!el) return;
+        el.classList.add("rank-anim");
+        setTimeout(() => el.classList.remove("rank-anim"), 1200);
+      }, { threshold: 0.3 });
+      io.observe(list);
+    }
+  }
+
+  renderHomeRankList() {
+    const H = this._home;
+    const list = document.getElementById("home-rank-list");
+    if (!list || !H.rank) return;
+    document.querySelectorAll("#home-rank .home-genre-btn").forEach(btn => {
+      const on = btn.dataset.genre === H.rankGenre;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    const items = H.rank.items[H.rankGenre] || [];
+    if (items.length === 0) {
+      list.innerHTML = `<li class="home-list-empty">순위 정보가 없어요</li>`;
+      return;
+    }
+    list.innerHTML = items.map((it, i) => {
+      let chg = "";
+      if (it.change === "new") chg = `<span class="home-rank-change new" title="새로 순위에 오름">NEW</span>`;
+      else if (typeof it.change === "number" && it.change > 0) chg = `<span class="home-rank-change up" title="전날보다 ${it.change}계단 상승">▲${it.change}</span>`;
+      else if (typeof it.change === "number" && it.change < 0) chg = `<span class="home-rank-change down" title="전날보다 ${-it.change}계단 하락">▼${-it.change}</span>`;
+      else if (it.change === 0) chg = `<span class="home-rank-change same" title="전날과 같음">-</span>`;
+      const inner = `
+        <span class="home-rank-num">${Number(it.rank) || ""}</span>
+        <span class="home-row-body">
+          <span class="home-row-title">${this.escapeHtml(it.name)}</span>
+          <span class="home-row-meta">${this.escapeHtml(it.venueName)}</span>
+        </span>
+        ${chg}`;
+      return it.venueId
+        ? `<li><button type="button" class="home-row" data-i="${i}">${inner}<i data-lucide="chevron-right" class="home-row-arrow"></i></button></li>`
+        : `<li><div class="home-row is-static">${inner}<span class="home-row-arrow-space"></span></div></li>`;
+    }).join("");
+    list.querySelectorAll("button.home-row").forEach(btn => {
+      btn.onclick = () => {
+        const it = items[Number(btn.dataset.i)];
+        if (!it || !it.venueId) return;
+        svTrack("home_click", { home_area: "rank", genre: H.rankGenre, rank: it.rank, venue_id: it.venueId });
+        this.homeOpenVenue(it.venueId);
+      };
+    });
+    lucide.createIcons();
+  }
+
+  // ---------- 새로 올라온 시야 ----------
+  // 사진 있는 후기 최신 30건(숨김 제외, 공연장·구장마다 최대 10건, 후기 하나에 사진이 여러 장이면 첫 장만).
+  // 야구는 열린 구장(고척·수원)만. 30건을 섞어서 2×2로 3.5초마다 4장씩 넘긴다.
+  async loadHomeFresh() {
+    const H = this._home;
+    try {
+      const [mRes, bRes] = await Promise.all([
+        supabaseClient.from("musical_seat_reviews")
+          .select("id, ins_dtm, image_urls, musical_seat_id, musical_seats(row_num, seat_num, is_disabled_seat, musical_blocks(venue_id, floor, block_code, full_name))")
+          .eq("is_blocked", false).not("image_urls", "is", null)
+          .order("ins_dtm", { ascending: false }).limit(150),
+        supabaseClient.from("baseball_seat_reviews")
+          .select("id, ins_dtm, image_urls, baseball_seat_id, baseball_seats(row_num, seat_num, is_disabled_seat, baseball_blocks(stadium_id, block_code, full_name))")
+          .eq("is_blocked", false).not("image_urls", "is", null)
+          .order("ins_dtm", { ascending: false }).limit(60)
+      ]);
+      const firstPhoto = (r) => (Array.isArray(r.image_urls) && typeof r.image_urls[0] === "string" && /^https:\/\//.test(r.image_urls[0])) ? r.image_urls[0] : null;
+      const blockLabel = (b) => b ? (b.full_name || (b.block_code ? `${b.block_code}구역` : "")) : "";
+      const all = [];
+      (mRes.data || []).forEach(r => {
+        const img = firstPhoto(r);
+        const seat = r.musical_seats;
+        const blk = seat && seat.musical_blocks;
+        const venue = blk ? H.venueById.get(String(blk.venue_id)) : null;
+        if (!img || !venue || r.musical_seat_id == null) return;
+        all.push({
+          kind: "musical", key: `v${venue.id}`, ins: r.ins_dtm, img,
+          place: venue.name,
+          seat: `${blockLabel(blk)} ${this.formatSeatName(seat, !!seat.is_disabled_seat)}`.trim(),
+          seatId: r.musical_seat_id, venueId: String(venue.id), floor: blk.floor
+        });
+      });
+      const slugByDbId = {};
+      Object.entries(BASEBALL_DB_ID_MAP).forEach(([slug, id]) => { slugByDbId[id] = slug; });
+      const openStadiums = new Map(this.homeOpenStadiums().map(st => [st.id, st]));
+      (bRes.data || []).forEach(r => {
+        const img = firstPhoto(r);
+        const seat = r.baseball_seats;
+        const blk = seat && seat.baseball_blocks;
+        const slug = blk ? slugByDbId[blk.stadium_id] : null;
+        const st = slug ? openStadiums.get(slug) : null;
+        if (!img || !st || !blk.block_code || r.baseball_seat_id == null) return;
+        all.push({
+          kind: "baseball", key: `s${slug}`, ins: r.ins_dtm, img,
+          place: st.name,
+          seat: `${blockLabel(blk)} ${this.formatSeatName(seat, !!seat.is_disabled_seat)}`.trim(),
+          seatId: r.baseball_seat_id, stadiumId: slug, code: blk.block_code
+        });
+      });
+      all.sort((a, b) => (a.ins < b.ins ? 1 : a.ins > b.ins ? -1 : 0));
+      const perPlace = {};
+      const picked = [];
+      for (const it of all) {
+        if (picked.length >= 30) break;
+        if ((perPlace[it.key] || 0) >= 10) continue;
+        perPlace[it.key] = (perPlace[it.key] || 0) + 1;
+        picked.push(it);
+      }
+      // 30건 미만이면서 4의 배수면 1건 뺀다 — 그래야 넘길 때마다 같은 4장 묶음만 반복되지 않는다(안전장치).
+      if (picked.length > 4 && picked.length < 30 && picked.length % 4 === 0) picked.pop();
+      for (let i = picked.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [picked[i], picked[j]] = [picked[j], picked[i]];
+      }
+      H.fresh = picked;
+      H.freshPos = 0;
+    } catch (e) {
+      console.warn("새로 올라온 시야 로딩 실패:", e);
+    }
+  }
+
+  renderHomeFresh() {
+    const H = this._home;
+    const box = document.getElementById("home-fresh");
+    if (!box) return;
+    if (!H.fresh || H.fresh.length === 0) { this.hideHomeBlock("home-fresh"); return; }
+    box.classList.remove("home-skel");
+    box.innerHTML = `
+      <div class="home-block-head">
+        <div class="home-block-title"><span class="section-title">새로 올라온 시야</span></div>
+      </div>
+      <div class="home-fresh-grid" id="home-fresh-grid"></div>`;
+    const grid = document.getElementById("home-fresh-grid");
+    // 손을 대고 있는 동안(PC는 마우스를 올린 동안) 멈춘다.
+    const pause = () => { H.freshPaused = true; this.scheduleHomeFresh(); };
+    const resume = () => { H.freshPaused = false; this.scheduleHomeFresh(); };
+    grid.addEventListener("pointerdown", pause);
+    grid.addEventListener("pointerup", resume);
+    grid.addEventListener("pointercancel", resume);
+    grid.addEventListener("mouseenter", pause);
+    grid.addEventListener("mouseleave", resume);
+    grid.addEventListener("click", (e) => {
+      const card = e.target.closest(".home-fresh-card");
+      if (!card) return;
+      const it = H.fresh[Number(card.dataset.i)];
+      if (it) this.homeOpenFreshSeat(it);
+    });
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver((entries) => {
+        H.freshInView = entries.some(en => en.isIntersecting);
+        this.scheduleHomeFresh();
+      }, { threshold: 0.2 }).observe(grid);
+    } else {
+      H.freshInView = true;
+    }
+    this.paintHomeFresh(false);
+    this.scheduleHomeFresh();
+  }
+
+  homeFreshPage(pos) {
+    const H = this._home;
+    const n = H.fresh.length;
+    if (n <= 4) return H.fresh.map((it, i) => i);
+    return [0, 1, 2, 3].map(k => (pos + k) % n);
+  }
+
+  paintHomeFresh(animate) {
+    const H = this._home;
+    const grid = document.getElementById("home-fresh-grid");
+    if (!grid) return;
+    const idxs = this.homeFreshPage(H.freshPos);
+    const html = idxs.map(i => {
+      const it = H.fresh[i];
+      return `
+        <button type="button" class="home-fresh-card" data-i="${i}">
+          <span class="home-fresh-photo"><img src="${this.escapeHtml(it.img)}" alt="${this.escapeHtml(`${it.place} ${it.seat} 시야`)}" loading="lazy" decoding="async"></span>
+          <span class="home-fresh-text">
+            <span class="home-fresh-place">${this.escapeHtml(it.place)}</span>
+            <span class="home-fresh-seat">${this.escapeHtml(it.seat)}</span>
+          </span>
+        </button>`;
+    }).join("");
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!animate || reduce) {
+      grid.innerHTML = html;
+    } else {
+      grid.classList.add("is-fading");
+      setTimeout(() => {
+        grid.innerHTML = html;
+        grid.classList.remove("is-fading");
+      }, 300);
+    }
+    // 다음에 보일 4장만 미리 받아 둔다(넘길 때 빈 칸이 보이지 않게).
+    if (H.fresh.length > 4) {
+      this.homeFreshPage((H.freshPos + 4) % H.fresh.length).forEach(i => { const im = new Image(); im.src = H.fresh[i].img; });
+    }
+  }
+
+  // 자동 넘김 예약 — 타이머는 항상 하나만(다시 부를 때마다 기존 것을 지우고 새로 건다).
+  // 홈이 아닐 때, 다른 탭/앱으로 나갔을 때, 화면 밖일 때, 손대고 있을 때, 검색 중일 때, '동작 줄이기' 설정이면 멈춘다.
+  scheduleHomeFresh() {
+    clearTimeout(this._homeFreshTimer);
+    this._homeFreshTimer = null;
+    const H = this._home;
+    if (!H || !H.fresh || H.fresh.length <= 4) return;
+    const canRun = () => {
+      const input = document.getElementById("home-search-input");
+      const searching = !!(input && input.value.trim());
+      const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      return state.currentView === "main" && !document.hidden && !H.freshPaused && H.freshInView && !searching && !reduce;
+    };
+    if (!canRun()) return;
+    this._homeFreshTimer = setTimeout(() => {
+      this._homeFreshTimer = null;
+      if (!canRun()) return;
+      H.freshPos = (H.freshPos + 4) % H.fresh.length;
+      this.paintHomeFresh(true);
+      this.scheduleHomeFresh();
+    }, 3500);
+  }
+
+  async homeOpenFreshSeat(it) {
+    svTrack("home_click", { home_area: "fresh", seat_category: it.kind, target_id: it.kind === "musical" ? it.venueId : it.stadiumId });
+    try {
+      if (it.kind === "musical") {
+        if (this._venuesReady) await this._venuesReady;
+        await this.loadVenueDetail(it.venueId);
+        // 층은 기록을 새로 쌓지 않고 바꾼다(뒤로가기 한 번에 홈으로 돌아오게).
+        if (it.floor != null) this.selectVenueFloor(it.floor, { isInitial: true });
+        await this.openSeatDetail(it.seatId, { category: "musical" });
+      } else {
+        if (this._stadiumsReady) await this._stadiumsReady;
+        await this.openStadiumDeepLink({ id: it.stadiumId, code: it.code, seatId: String(it.seatId) });
+      }
+    } catch (e) {
+      console.warn("새 시야 좌석 열기 실패:", e);
+    }
+  }
+
+  // ---------- 개막 예정 ----------
+  homeUpcomingShows() {
+    const H = this._home;
+    if (!H) return [];
+    const today = kstTodayYmd();
+    return H.shows.filter(s => s.run_start && s.run_start > today);
+  }
+
+  homeUpcomingRowHtml(s) {
+    const H = this._home;
+    const today = kstTodayYmd();
+    const days = Math.round((Date.parse(s.run_start + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86400000);
+    const venue = H.venueById.get(String(s.venue_id));
+    return `
+      <li><button type="button" class="home-row" data-venue="${this.escapeHtml(String(s.venue_id))}">
+        <span class="home-dday">D-${days}</span>
+        <span class="home-row-body">
+          <span class="home-row-title">${this.escapeHtml(s.show_name)}</span>
+          <span class="home-row-meta">${this.homeMonthDay(s.run_start)} 개막 · ${this.escapeHtml(venue ? venue.name : "")}</span>
+        </span>
+        <i data-lucide="chevron-right" class="home-row-arrow"></i>
+      </button></li>`;
+  }
+
+  bindUpcomingRows(container, area) {
+    container.querySelectorAll("button.home-row[data-venue]").forEach(btn => {
+      btn.onclick = () => {
+        svTrack("home_click", { home_area: area, venue_id: btn.dataset.venue });
+        this.homeOpenVenue(btn.dataset.venue);
+      };
+    });
+  }
+
+  renderHomeUpcoming() {
+    const box = document.getElementById("home-upcoming");
+    if (!box) return;
+    const list = this.homeUpcomingShows();
+    if (list.length === 0) { this.hideHomeBlock("home-upcoming"); return; }
+    box.classList.remove("home-skel");
+    box.innerHTML = `
+      <div class="home-block-head">
+        <div class="home-block-title"><span class="section-title">개막 예정</span></div>
+        <button type="button" class="home-more-btn" id="home-upcoming-all">전체 보기<i data-lucide="chevron-right"></i></button>
+      </div>
+      <ul class="home-list">${list.slice(0, 3).map(s => this.homeUpcomingRowHtml(s)).join("")}</ul>`;
+    this.bindUpcomingRows(box, "upcoming");
+    const all = document.getElementById("home-upcoming-all");
+    if (all) all.onclick = () => { svTrack("home_click", { home_area: "upcoming_all", from_view: "main" }); this.navigateTo("upcoming"); };
+    lucide.createIcons();
+  }
+
+  // 공연장 탭 목록 위의 '개막 예정 공연 보기' 버튼
+  renderVenuesUpcomingLink() {
+    const box = document.getElementById("venues-upcoming-link");
+    if (!box) return;
+    const n = this.homeUpcomingShows().length;
+    if (n === 0) { box.innerHTML = ""; return; }
+    box.innerHTML = `
+      <button type="button" class="home-row home-upcoming-link">
+        <i data-lucide="calendar-days" class="home-row-icon"></i>
+        <span class="home-row-body"><span class="home-row-title">개막 예정 공연 ${n}개 보기</span></span>
+        <i data-lucide="chevron-right" class="home-row-arrow"></i>
+      </button>`;
+    box.querySelector("button").onclick = () => {
+      svTrack("home_click", { home_area: "upcoming_all", from_view: "venues" });
+      this.navigateTo("upcoming");
+    };
+    lucide.createIcons();
+  }
+
+  async renderUpcomingView() {
+    const box = document.getElementById("upcoming-list-container");
+    if (!box) return;
+    const title = `<h2 class="notice-page-title">개막 예정 공연</h2>`;
+    if (!this._home || !this._homeBasicsReady) { box.innerHTML = title + `<div class="home-search-empty">예정된 공연이 없어요</div>`; return; }
+    if (this._home.venues.length === 0) box.innerHTML = title + `<div class="home-search-empty">불러오는 중...</div>`;
+    await this._homeBasicsReady;
+    const list = this.homeUpcomingShows();
+    box.innerHTML = title + (list.length === 0
+      ? `<div class="home-search-empty">예정된 공연이 없어요</div>`
+      : `<ul class="home-list">${list.map(s => this.homeUpcomingRowHtml(s)).join("")}</ul>`);
+    this.bindUpcomingRows(box, "upcoming_list");
+    lucide.createIcons();
   }
 
   autoResizeTextarea(textarea) {

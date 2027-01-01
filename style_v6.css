@@ -6712,3 +6712,342 @@ body.kb-open .app-nav {
 .mylog-total {
   padding-left: 8px;
 }
+
+/* ==========================================================================
+   홈 개편(2027-01): 통합 검색 · 지금 인기 공연 · 새로 올라온 시야 · 개막 예정
+   기존 토큰(배경·글자색·모서리·글꼴)만 쓴다. 줄 모양은 마이기록 선택창(.mylog-picker-item)과 같은 계열.
+   ========================================================================== */
+.home-search-box {
+  margin-top: 4px;
+}
+
+.home-search-results {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.home-search-empty {
+  padding: 28px 0;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.home-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  margin-bottom: 10px;
+}
+
+.home-block-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.home-block-title .section-title {
+  margin-bottom: 0;
+  white-space: nowrap;
+}
+
+.home-block-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.home-more-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: none;
+  border: none;
+  padding: 4px 0;
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.home-more-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* 뮤지컬/연극 선택 — 사이트의 탭 버튼(.detail-tabs/.tab-btn)을 작게 줄인 모양 */
+.home-genre-tabs {
+  display: flex;
+  flex-shrink: 0;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 3px;
+}
+
+.home-genre-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding: 5px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: var(--transition-fast);
+}
+
+.home-genre-btn.active {
+  background-color: var(--text-primary);
+  color: var(--bg-card);
+  font-weight: 700;
+}
+
+.home-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.home-list-empty {
+  padding: 20px 0;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.home-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 58px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  text-align: left;
+}
+
+button.home-row {
+  cursor: pointer;
+  transition: var(--transition-fast);
+}
+
+button.home-row:hover {
+  background: var(--bg-card-hover);
+}
+
+.home-row-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.home-row-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.home-row-title,
+.home-row-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-row-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.home-row-meta {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.home-row-arrow,
+.home-row-arrow-space {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+/* 우리 공연장이 아닌 순위(누를 수 없음) — 화살표 없이 공연장 이름을 흐리게 */
+.home-row.is-static .home-row-meta {
+  color: var(--text-muted);
+}
+
+.home-rank-num {
+  width: 18px;
+  flex-shrink: 0;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.home-rank-change {
+  flex-shrink: 0;
+  min-width: 30px;
+  text-align: right;
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-rank-change.up { color: #f87171; }
+.home-rank-change.down { color: #60a5fa; }
+.home-rank-change.same { color: var(--text-muted); }
+.home-rank-change.new { color: #a78bfa; }
+
+:root[data-theme="light"] .home-rank-change.up { color: #dc2626; }
+:root[data-theme="light"] .home-rank-change.down { color: #2563eb; }
+:root[data-theme="light"] .home-rank-change.new { color: #7c3aed; }
+
+.home-source {
+  margin-top: 8px;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.home-dday {
+  flex-shrink: 0;
+  min-width: 46px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 0.75rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+/* 새로 올라온 시야 — 2×2 */
+.home-fresh-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  transition: opacity 0.3s ease;
+}
+
+.home-fresh-grid.is-fading {
+  opacity: 0;
+}
+
+.home-fresh-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.home-fresh-photo {
+  display: block;
+  aspect-ratio: 4 / 3;
+  background: var(--bg-input);
+  overflow: hidden;
+}
+
+.home-fresh-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.home-fresh-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px 10px;
+}
+
+.home-fresh-place,
+.home-fresh-seat {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-fresh-place {
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.home-fresh-seat {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+
+/* 불러오는 동안의 빈 틀 */
+.home-skel-bar {
+  display: inline-block;
+  height: 16px;
+  border-radius: 6px;
+  background: var(--bg-card);
+}
+
+.home-row-skel,
+.home-fresh-skel {
+  cursor: default;
+}
+
+/* 공연장 탭 목록 위 '개막 예정 공연 보기' */
+.home-upcoming-link {
+  min-height: 48px;
+  margin-bottom: 12px;
+}
+
+/* 1→5위가 차례로 나타나는 효과(처음 보일 때 한 번) */
+@keyframes homeRankIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.home-list.rank-anim > li { animation: homeRankIn 0.35s ease both; }
+.home-list.rank-anim > li:nth-child(2) { animation-delay: 0.08s; }
+.home-list.rank-anim > li:nth-child(3) { animation-delay: 0.16s; }
+.home-list.rank-anim > li:nth-child(4) { animation-delay: 0.24s; }
+.home-list.rank-anim > li:nth-child(5) { animation-delay: 0.32s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .home-list.rank-anim > li { animation: none; }
+  .home-fresh-grid { transition: none; }
+}
+
+/* 홈 카테고리 카드는 화면에서만 숨긴다(2027-01 운영자 결정: 개막 예정 → 광고 → 끝).
+   원본 HTML은 그대로 둬서 검색봇이 읽는 글자는 바뀌지 않는다. 카드 데이터(준비 중 여부)는 마이기록에서도 쓰므로 불러오기는 유지. */
+.home-category-section {
+  display: none;
+}
