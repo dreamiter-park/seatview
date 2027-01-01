@@ -4125,7 +4125,7 @@
       }
 
       setReviewDateToday() {
-        const today = new Date().toISOString().slice(0, 10);
+        const today = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10); // 한국 날짜 기준
         document.getElementById("review-date-start").value = today;
         document.getElementById("review-date-end").value = today;
         this.handleReviewDateChange();

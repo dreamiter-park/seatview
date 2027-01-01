@@ -15,6 +15,12 @@ function svTrack(eventName, params = {}) {
     (window.dataLayer = window.dataLayer || []).push(Object.assign({ event: eventName }, params));
   } catch (e) { /* 측정 실패는 무시 */ }
 }
+
+// 한국 날짜(YYYY-MM-DD). 기기 시간대와 상관없이 KST(UTC+9) 달력 기준 — toISOString()은
+// 국제 표준시라 한국 밤 12시~오전 9시에는 하루 전 날짜가 나온다(2027-01 날짜 기준 통일).
+function kstTodayYmd(addDays = 0) {
+  return new Date(Date.now() + 9 * 60 * 60 * 1000 + addDays * 86400000).toISOString().slice(0, 10);
+}
 if (SUPABASE_URL && !SUPABASE_URL.includes("본인의-프로젝트-고유ID") && window.supabase) {
   try {
     // URL에서 뒤쪽의 '/rest/v1/' 또는 '/rest/v1' 경로가 있다면 제거하여 SDK가 정상 작동하도록 함
@@ -2247,7 +2253,7 @@ class SeatViewApp {
         // 계속 "현재 공연"으로 표시됨). run_start 오름차순으로 받아서,
         // 아직 시작 전인 것 중 venue별 첫 항목이 곧 가장 빨리 시작하는
         // "다음 공연"이 된다.
-        const today = new Date().toISOString().slice(0, 10);
+        const today = kstTodayYmd();
         const { data: shows, error: showsErr } = await supabaseClient
           .from('musical_shows')
           .select('venue_id, show_name, run_start')
@@ -2607,7 +2613,7 @@ class SeatViewApp {
         scheduleEl.textContent = "";
       } else {
         try {
-          const today = new Date().toISOString().slice(0, 10);
+          const today = kstTodayYmd();
           const { data: shows, error: showsErr } = await supabaseClient
             .from('musical_shows')
             .select('show_name, run_start, run_end')
@@ -8142,7 +8148,7 @@ class SeatViewApp {
   setTicketDateFieldDefaults() {
     const dateEl = document.getElementById("form-match-date");
     if (!dateEl) return;
-    dateEl.max = new Date().toISOString().split("T")[0];
+    dateEl.max = kstTodayYmd();
     this.syncMatchDateEmpty();
   }
 
@@ -8223,7 +8229,7 @@ class SeatViewApp {
     // 건드리지 않는다(수정 중인 후기의 공연 연결이 빈값으로 지워지는 것 방지).
     state.formShowsLoadFailed = loadFailed;
     // 아직 시작 안 한 공연은 관람했을 수 없으니 힌트에서 뺀다(최근 시작 순).
-    const today = new Date().toISOString().slice(0, 10);
+    const today = kstTodayYmd();
     state.formShows = shows.filter(s => !s.run_start || s.run_start <= today);
     state.formShowSelectedId = null;
 
